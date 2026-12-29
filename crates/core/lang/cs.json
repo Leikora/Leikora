@@ -1119,7 +1119,6 @@
 "Only by hand": "Jen ručně",
 "My subscriptions": "Moje předplatná",
 "Without a subscription, the library only shows what you own. In the store, games in your subscriptions are marked.": "Bez předplatného ukazuje knihovna jen to, co vlastníš. V obchodě jsou hry z tvých předplatných označené.",
-"Autostart": "Automatické spuštění",
 "Press keys …": "Stiskni klávesy …",
 "Include at least one key such as Ctrl or Alt": "Přidej aspoň jednu klávesu jako Ctrl nebo Alt",
 "Quick start": "Rychlé spuštění",
@@ -1881,5 +1880,8 @@
 "In the notification area": "V oznamovací oblasti",
 "Minimized in the taskbar": "Minimalizovaně na hlavním panelu",
 "With the window open": "S otevřeným oknem",
-"Decides how Leikora appears after you sign in to Windows.": "Určuje, jak se Leikora ukáže po přihlášení do Windows."
+"Decides how Leikora appears after you sign in to Windows.": "Určuje, jak se Leikora ukáže po přihlášení do Windows.",
+"Turn sound on": "Zapnout zvuk",
+"Turn sound off": "Vypnout zvuk",
+"Muted": "Ztlumeno"
 }

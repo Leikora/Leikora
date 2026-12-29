@@ -3,7 +3,7 @@ use std::{
     sync::RwLock,
 };
 
-pub const MAIN: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --disk-cache-size=60000000";
+pub const MAIN: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required --disk-cache-size=60000000";
 pub const SMALL: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --disk-cache-size=15000000 --disable-component-update";
 pub static GATE: RwLock<()> = RwLock::new(());
 

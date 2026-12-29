@@ -1075,7 +1075,6 @@
 "Only by hand": "Alleen handmatig",
 "My subscriptions": "Mijn abonnementen",
 "Without a subscription, the library only shows what you own. In the store, games in your subscriptions are marked.": "Zonder abonnement toont de bibliotheek alleen wat van jou is. In de winkel zijn games uit je abonnementen gemarkeerd.",
-"Autostart": "Automatisch starten",
 "Press keys …": "Druk op toetsen …",
 "Include at least one key such as Ctrl or Alt": "Gebruik minstens één toets zoals Ctrl of Alt",
 "Quick start": "Snelstart",
@@ -1827,5 +1826,8 @@
 "In the notification area": "In het systeemvak",
 "Minimized in the taskbar": "Geminimaliseerd in de taakbalk",
 "With the window open": "Met open venster",
-"Decides how Leikora appears after you sign in to Windows.": "Bepaalt hoe Leikora verschijnt nadat je je bij Windows hebt aangemeld."
+"Decides how Leikora appears after you sign in to Windows.": "Bepaalt hoe Leikora verschijnt nadat je je bij Windows hebt aangemeld.",
+"Turn sound on": "Geluid aanzetten",
+"Turn sound off": "Geluid uitzetten",
+"Muted": "Gedempt"
 }

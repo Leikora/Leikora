@@ -1075,7 +1075,6 @@
 "Only by hand": "Yalnızca elle",
 "My subscriptions": "Aboneliklerim",
 "Without a subscription, the library only shows what you own. In the store, games in your subscriptions are marked.": "Abonelik seçmezsen kütüphane yalnızca sana ait olanları gösterir. Mağazada aboneliklerindeki oyunlar işaretlidir.",
-"Autostart": "Otomatik başlatma",
 "Press keys …": "Tuşlara bas …",
 "Include at least one key such as Ctrl or Alt": "Ctrl veya Alt gibi en az bir tuş ekle",
 "Quick start": "Hızlı başlatma",
@@ -1827,5 +1826,8 @@
 "In the notification area": "Bildirim alanında",
 "Minimized in the taskbar": "Görev çubuğunda simge durumunda",
 "With the window open": "Pencere açık olarak",
-"Decides how Leikora appears after you sign in to Windows.": "Windows’ta oturum açtıktan sonra Leikora’nın nasıl görüneceğini belirler."
+"Decides how Leikora appears after you sign in to Windows.": "Windows’ta oturum açtıktan sonra Leikora’nın nasıl görüneceğini belirler.",
+"Turn sound on": "Sesi aç",
+"Turn sound off": "Sesi kapat",
+"Muted": "Sessiz"
 }

@@ -1075,7 +1075,6 @@
 "Only by hand": "Só manualmente",
 "My subscriptions": "Minhas assinaturas",
 "Without a subscription, the library only shows what you own. In the store, games in your subscriptions are marked.": "Sem assinatura, a biblioteca mostra só o que é seu. Na loja, os jogos das suas assinaturas são marcados.",
-"Autostart": "Início automático",
 "Press keys …": "Pressione as teclas …",
 "Include at least one key such as Ctrl or Alt": "Inclua pelo menos uma tecla como Ctrl ou Alt",
 "Quick start": "Início rápido",
@@ -1827,5 +1826,8 @@
 "In the notification area": "Na área de notificação",
 "Minimized in the taskbar": "Minimizado na barra de tarefas",
 "With the window open": "Com a janela aberta",
-"Decides how Leikora appears after you sign in to Windows.": "Define como o Leikora aparece depois que você entra no Windows."
+"Decides how Leikora appears after you sign in to Windows.": "Define como o Leikora aparece depois que você entra no Windows.",
+"Turn sound on": "Ativar som",
+"Turn sound off": "Desativar som",
+"Muted": "Mudo"
 }

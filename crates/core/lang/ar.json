@@ -1163,7 +1163,6 @@
 "Only by hand": "يدويًا فقط",
 "My subscriptions": "اشتراكاتي",
 "Without a subscription, the library only shows what you own. In the store, games in your subscriptions are marked.": "دون اشتراك، تعرض المكتبة ما تملكه فقط. وفي المتجر تُميَّز الألعاب الموجودة في اشتراكاتك.",
-"Autostart": "التشغيل التلقائي",
 "Press keys …": "اضغط المفاتيح …",
 "Include at least one key such as Ctrl or Alt": "أضف مفتاحًا واحدًا على الأقل مثل Ctrl أو Alt",
 "Quick start": "البدء السريع",
@@ -1935,5 +1934,8 @@
 "In the notification area": "في منطقة الإعلام",
 "Minimized in the taskbar": "مصغّر في شريط المهام",
 "With the window open": "مع نافذة مفتوحة",
-"Decides how Leikora appears after you sign in to Windows.": "يحدد كيف يظهر Leikora بعد تسجيل الدخول إلى Windows."
+"Decides how Leikora appears after you sign in to Windows.": "يحدد كيف يظهر Leikora بعد تسجيل الدخول إلى Windows.",
+"Turn sound on": "تشغيل الصوت",
+"Turn sound off": "كتم الصوت",
+"Muted": "مكتوم"
 }

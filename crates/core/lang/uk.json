@@ -1119,7 +1119,6 @@
 "Only by hand": "Лише вручну",
 "My subscriptions": "Мої підписки",
 "Without a subscription, the library only shows what you own. In the store, games in your subscriptions are marked.": "Без підписки в бібліотеці лише твої власні ігри. У крамниці ігри з твоїх підписок позначені.",
-"Autostart": "Автозапуск",
 "Press keys …": "Натисни клавіші …",
 "Include at least one key such as Ctrl or Alt": "Додай хоча б одну клавішу, як-от Ctrl чи Alt",
 "Quick start": "Швидкий запуск",
@@ -1881,5 +1880,8 @@
 "In the notification area": "В області сповіщень",
 "Minimized in the taskbar": "Згорнуто на панелі завдань",
 "With the window open": "З відкритим вікном",
-"Decides how Leikora appears after you sign in to Windows.": "Визначає, як Leikora з’являється після входу у Windows."
+"Decides how Leikora appears after you sign in to Windows.": "Визначає, як Leikora з’являється після входу у Windows.",
+"Turn sound on": "Увімкнути звук",
+"Turn sound off": "Вимкнути звук",
+"Muted": "Без звуку"
 }

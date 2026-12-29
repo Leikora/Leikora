@@ -1097,7 +1097,6 @@
 "Only by hand": "רק ידנית",
 "My subscriptions": "המינויים שלי",
 "Without a subscription, the library only shows what you own. In the store, games in your subscriptions are marked.": "בלי מינוי, הספרייה מציגה רק את מה שבבעלותך. בחנות, משחקים שכלולים במינויים שלך מסומנים.",
-"Autostart": "הפעלה אוטומטית",
 "Press keys …": "יש ללחוץ על מקשים …",
 "Include at least one key such as Ctrl or Alt": "יש לכלול לפחות מקש אחד כמו Ctrl או Alt",
 "Quick start": "הפעלה מהירה",
@@ -1854,5 +1853,8 @@
 "In the notification area": "באזור ההודעות",
 "Minimized in the taskbar": "ממוזער בשורת המשימות",
 "With the window open": "עם חלון פתוח",
-"Decides how Leikora appears after you sign in to Windows.": "קובע איך Leikora מופיע אחרי הכניסה ל-Windows."
+"Decides how Leikora appears after you sign in to Windows.": "קובע איך Leikora מופיע אחרי הכניסה ל-Windows.",
+"Turn sound on": "הפעלת הצליל",
+"Turn sound off": "השתקת הצליל",
+"Muted": "מושתק"
 }

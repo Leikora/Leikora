@@ -1,8 +1,8 @@
 const PAD = { dev: 'key', el: null, sig: '', rect: null, own: null, want: null, held: {}, at: {}, moved: 0 };
 const GLYPH = () => ({
-  key: { a: 'Enter', b: 'Esc', x: 'X', y: 'Y', lb: 'Q', rb: 'E', lt: T('Bild ↑', 'PgUp'), rt: T('Bild ↓', 'PgDn'), start: 'M' },
-  xbox: { a: 'A', b: 'B', x: 'X', y: 'Y', lb: 'LB', rb: 'RB', lt: 'LT', rt: 'RT', start: '☰' },
-  ps: { a: '✕', b: '○', x: '□', y: '△', lb: 'L1', rb: 'R1', lt: 'L2', rt: 'R2', start: '☰' },
+  key: { a: 'Enter', b: 'Esc', x: 'X', y: 'Y', lb: 'Q', rb: 'E', lt: T('Bild ↑', 'PgUp'), rt: T('Bild ↓', 'PgDn'), start: 'M', u: '↑', d: '↓' },
+  xbox: { a: 'A', b: 'B', x: 'X', y: 'Y', lb: 'LB', rb: 'RB', lt: 'LT', rt: 'RT', start: '☰', u: '↑', d: '↓' },
+  ps: { a: '✕', b: '○', x: '□', y: '△', lb: 'L1', rb: 'R1', lt: 'L2', rt: 'R2', start: '☰', u: '↑', d: '↓' },
 });
 const REACH = 'button,a[href],input:not([type=file]),select,textarea,video,[tabindex="0"]';
 const TYPED = e => e?.matches?.('textarea,input:not([type=checkbox],[type=radio],[type=range],[type=color],[type=file],[type=button])');

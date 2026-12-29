@@ -1053,7 +1053,6 @@
 "Only by hand": "仅手动",
 "My subscriptions": "我的订阅",
 "Without a subscription, the library only shows what you own. In the store, games in your subscriptions are marked.": "不选择订阅时，库里只显示你拥有的游戏。在商店中，订阅包含的游戏会有标记。",
-"Autostart": "开机自启",
 "Press keys …": "请按键…",
 "Include at least one key such as Ctrl or Alt": "至少加上一个按键，例如 Ctrl 或 Alt",
 "Quick start": "快速启动",
@@ -1800,5 +1799,8 @@
 "In the notification area": "在通知区域",
 "Minimized in the taskbar": "最小化到任务栏",
 "With the window open": "打开窗口",
-"Decides how Leikora appears after you sign in to Windows.": "决定登录 Windows 后 Leikora 的显示方式。"
+"Decides how Leikora appears after you sign in to Windows.": "决定登录 Windows 后 Leikora 的显示方式。",
+"Turn sound on": "打开声音",
+"Turn sound off": "关闭声音",
+"Muted": "已静音"
 }

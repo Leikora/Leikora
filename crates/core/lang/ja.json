@@ -1053,7 +1053,6 @@
 "Only by hand": "手動のみ",
 "My subscriptions": "利用中のサブスク",
 "Without a subscription, the library only shows what you own. In the store, games in your subscriptions are marked.": "サブスクを選ばない場合、ライブラリには所持ゲームだけが表示されます。ストアでは、サブスク対象のゲームに印が付きます。",
-"Autostart": "自動起動",
 "Press keys …": "キーを押してください…",
 "Include at least one key such as Ctrl or Alt": "Ctrl や Alt などのキーを1つ以上含めてください",
 "Quick start": "クイック起動",
@@ -1800,5 +1799,8 @@
 "In the notification area": "通知領域で待機",
 "Minimized in the taskbar": "タスクバーに最小化",
 "With the window open": "ウィンドウを開く",
-"Decides how Leikora appears after you sign in to Windows.": "Windowsにサインインした後のLeikoraの表示方法を決めます。"
+"Decides how Leikora appears after you sign in to Windows.": "Windowsにサインインした後のLeikoraの表示方法を決めます。",
+"Turn sound on": "音声をオンにする",
+"Turn sound off": "音声をオフにする",
+"Muted": "ミュート"
 }

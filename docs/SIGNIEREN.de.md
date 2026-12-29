@@ -88,8 +88,8 @@ Ablauf:
    ```
 4. Auf GitHub unter Settings, Secrets and variables, Actions anlegen:
    - Variablen: `SIGNPATH_ORGANIZATION_ID`, `SIGNPATH_PROJECT_SLUG`, `SIGNPATH_POLICY_SLUG`
-   - Secret: `SIGNPATH_API_TOKEN`
-5. Einen Tag wie `v0.8.0` hochladen. Der Ablauf baut, wartet auf deine Freigabe bei SignPath und legt einen Entwurf an.
+   - Secrets: `SIGNPATH_API_TOKEN`, dazu `TAURI_SIGNING_PRIVATE_KEY` mit dem Inhalt von `update.key` und `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`
+5. Den Quellcode der neuen Version hochladen, dann auf GitHub unter Actions, Release auf „Run workflow“ klicken. Nicht `release.bat` veröffentlichen lassen, denn dessen Installer hat keine Windows-Signatur. Der Ablauf baut, wartet auf deine Freigabe bei SignPath und legt einen Entwurf an.
 
 Der vorbereitete Ablauf signiert den **Installer**. Ob SignPath auch die `leikora.exe` darin signieren kann, klärst du am besten beim Einrichten mit SignPath. Dafür müsste der Ablauf um einen Schritt vor dem Packen erweitert werden.
 

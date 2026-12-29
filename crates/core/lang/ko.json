@@ -1053,7 +1053,6 @@
 "Only by hand": "직접 할 때만",
 "My subscriptions": "내 구독",
 "Without a subscription, the library only shows what you own. In the store, games in your subscriptions are marked.": "구독이 없으면 라이브러리에는 보유한 게임만 보여요. 상점에서는 구독에 포함된 게임이 표시돼요.",
-"Autostart": "자동 실행",
 "Press keys …": "키를 눌러 주세요 …",
 "Include at least one key such as Ctrl or Alt": "Ctrl이나 Alt 같은 키를 하나 이상 포함해 주세요",
 "Quick start": "빠른 실행",
@@ -1800,5 +1799,8 @@
 "In the notification area": "알림 영역에서 대기",
 "Minimized in the taskbar": "작업 표시줄에 최소화",
 "With the window open": "창을 연 상태로",
-"Decides how Leikora appears after you sign in to Windows.": "Windows에 로그인한 뒤 Leikora가 어떻게 나타날지 정해요."
+"Decides how Leikora appears after you sign in to Windows.": "Windows에 로그인한 뒤 Leikora가 어떻게 나타날지 정해요.",
+"Turn sound on": "소리 켜기",
+"Turn sound off": "소리 끄기",
+"Muted": "음소거"
 }

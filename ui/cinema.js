@@ -43,6 +43,62 @@ async function reel() {
   return joined(weave([best(soon.map(i => ({ ...i, soon: true }))), best(free(gems).map(i => ({ ...i, p: 'steam' })))]));
 }
 
+function sound(v, calm) {
+  const at = { vol: 50, off: false, ...S.set.cinema };
+  let blocked = false,
+    later;
+  const pic = h('button.btn.icon', { onclick: () => set({ off: !at.off }) }),
+    knob = h('input', {
+      type: 'range',
+      min: 0,
+      max: 100,
+      step: 5,
+      'aria-label': T('Lautstärke', 'Volume'),
+      oninput: () => set({ vol: +knob.value, off: false }),
+      onpointerup: () => knob.blur(),
+    }),
+    show = h('output', {});
+  const apply = () => {
+    const off = at.off || !at.vol,
+      t = off ? T('Ton einschalten', 'Turn sound on') : T('Ton ausschalten', 'Turn sound off');
+    v.volume = at.vol / 100;
+    v.muted = off || blocked;
+    knob.value = at.vol;
+    show.textContent = off ? T('Stumm', 'Muted') : (at.vol / 100).toLocaleString(loc(), { style: 'percent' });
+    pic.replaceChildren(ico(off ? 'mute' : 'sound'));
+    pic.title = t;
+    pic.setAttribute('aria-label', t);
+  };
+  const set = x => {
+    if (x.off === false && !at.vol && x.vol == null) x.vol = 50;
+    Object.assign(at, x);
+    blocked = false;
+    S.set.cinema = { ...at };
+    apply();
+    calm();
+    clearTimeout(later);
+    later = setTimeout(() => save({ cinema: { ...at } }), 400);
+  };
+  apply();
+  return {
+    el: h('div.kvol', { role: 'group', 'aria-label': T('Lautstärke', 'Volume') }, pic, knob, show),
+    turn: d => set({ vol: Math.min(100, Math.max(0, at.vol + d)), off: false }),
+    toggle: () => set({ off: !at.off }),
+    play: () =>
+      v.play().catch(e => {
+        if (e.name !== 'NotAllowedError' || v.muted) return;
+        blocked = true;
+        apply();
+        v.play().catch(() => {});
+      }),
+    wake: () => {
+      if (!blocked) return;
+      blocked = false;
+      apply();
+    },
+  };
+}
+
 function cinema(main) {
   const v = h('video', { autoplay: true, playsInline: true }),
     info = h('div.kinfo'),
@@ -64,12 +120,15 @@ function cinema(main) {
     clearTimeout(still);
     PAD.own = null;
     removeEventListener('keydown', keys, true);
+    ['pointerdown', 'keydown'].forEach(t => removeEventListener(t, vol.wake, true));
   });
   const calm = () => {
     box.classList.remove('calm');
     clearTimeout(still);
     still = setTimeout(() => box.classList.add('calm'), 6000);
   };
+  const vol = sound(v, calm);
+  ['pointerdown', 'keydown'].forEach(t => addEventListener(t, vol.wake, true));
   const wish = once(async () => {
     if (!cur) return;
     const w = wishOf(cur);
@@ -99,7 +158,8 @@ function cinema(main) {
       ),
       btn('fwd', T('Nächster', 'Next'), () => next(1)),
       btn('info', T('Zum Spiel', 'Game page'), () => go('detail', pickHit(cur))),
-      btn('back', T('Kino verlassen', 'Leave the cinema'), () => step(-1))
+      btn('back', T('Kino verlassen', 'Leave the cinema'), () => step(-1)),
+      vol.el
     );
     calm();
   };
@@ -125,10 +185,7 @@ function cinema(main) {
       v.poster = local(safeImg(m.thumb)) || '';
       draw();
       await film(v, m);
-      v.play().catch(() => {
-        v.muted = true;
-        v.play().catch(() => {});
-      });
+      vol.play();
       return;
     }
   };
@@ -140,8 +197,17 @@ function cinema(main) {
   const pause = () => (v.paused ? v.play() : v.pause());
   const keys = e => {
     if (document.querySelector('dialog[open]') || S.sofa) return;
-    const f = { ArrowRight: () => next(1), ArrowLeft: () => next(-1), ' ': pause, w: wish, Escape: () => step(-1) }[e.key];
-    if (!f || (e.key === ' ' && e.target.matches?.('button'))) return;
+    const f = {
+      ArrowRight: () => next(1),
+      ArrowLeft: () => next(-1),
+      ArrowUp: () => vol.turn(5),
+      ArrowDown: () => vol.turn(-5),
+      m: vol.toggle,
+      ' ': pause,
+      w: wish,
+      Escape: () => step(-1),
+    }[e.key];
+    if (!f || (e.key.startsWith('Arrow') && e.target.matches?.('input')) || (e.key === ' ' && e.target.matches?.('button'))) return;
     e.preventDefault();
     f(e.key === 'w' ? { currentTarget: bar } : e);
   };
@@ -150,8 +216,8 @@ function cinema(main) {
     live: () => scopeOf() === $('#main'),
     r: () => next(1),
     l: () => next(-1),
-    u: calm,
-    d: calm,
+    u: () => vol.turn(5),
+    d: () => vol.turn(-5),
     a: () => wish({ currentTarget: bar }),
     x: () => cur && go('detail', pickHit(cur)),
     y: pause,
@@ -159,6 +225,7 @@ function cinema(main) {
       ['a', T('Merken', 'Wishlist')],
       ['x', T('Details', 'Details')],
       ['y', T('Pause', 'Pause')],
+      ['u d', T('Lautstärke', 'Volume')],
       ['b', T('Zurück', 'Back')],
     ],
   };

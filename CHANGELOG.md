@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.7.2
+**Sound in the trailer cinema, a tidier price comparison and a security update.**
+
+### New
+- The trailer cinema plays with sound, at 50 percent the first time. A volume control sits next to the buttons, and Leikora remembers your setting for every trailer in the cinema.
+- Change the volume with the up and down arrow keys or the directional pad, and mute with M.
+
+### Improved
+- The price comparison lines up where each key is activated.
+
+### Fixed
+- Trailers with a separate sound track had no sound, in the cinema and on game pages.
+
+### Security
+- SQLite is updated to 3.55.0, which fixes CVE-2026-119375. Leikora only opens databases on your own PC, so the risk was low. Thanks to the tester who reported it.
+
+### Updating
+If you used the installer, Leikora offers this version by itself, or under Settings, About and help. You can also download `Leikora_0.7.2_x64-setup.exe` below and run it. Your library, settings and sign-ins stay.
+
 ## 0.7.1
 **The first public release of Leikora: all your games from every launcher in one library, with a store that compares prices.** Free, open source, without an account and without API keys.
 

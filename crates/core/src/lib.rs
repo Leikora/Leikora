@@ -1,0 +1,37 @@
+mod art;
+pub mod browse;
+mod calendar;
+pub mod db;
+pub mod dealers;
+pub mod discord;
+pub mod engine;
+mod epic_store;
+pub mod extras;
+pub mod feeds;
+mod gamesdb;
+mod health;
+pub mod http;
+mod instant;
+pub mod lang;
+mod microsoft;
+pub mod model;
+pub mod personal;
+pub mod platforms;
+pub mod profile;
+pub mod purchases;
+pub mod radar;
+pub mod report;
+mod reviews;
+mod series;
+pub mod shows;
+mod steam_api;
+pub mod store;
+mod studios;
+pub mod sys;
+mod updates;
+pub mod vdf;
+pub mod world;
+
+pub const APP_NAME: &str = "Leikora";
+
+pub const LOGIN_SENTINEL: &str = "https://launcher-login.invalid/done#";

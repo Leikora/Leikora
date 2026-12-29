@@ -1,0 +1,10 @@
+name: Idea
+description: Something you would like Leikora to do. English or German is fine.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like to do? / Was möchtest du tun können?
+    validations:
+      required: true

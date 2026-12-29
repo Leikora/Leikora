@@ -1,0 +1,16 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Leikora",
+  "version": "0.7.1",
+  "identifier": "de.scarala.leikora",
+  "build": { "frontendDist": "../ui" },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [],
+    "security": {
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https: data: http://bild.localhost; media-src https: blob:; worker-src blob:; connect-src ipc: http://ipc.localhost https://*.steamstatic.com https://*.akamaihd.net https://media-cdn.epicgames.com; object-src 'none'; base-uri 'none'; form-action 'none'"
+    }
+  },
+  "bundle": { "active": true, "targets": ["nsis"], "publisher": "Scarala", "homepage": "https://github.com/Leikora/Leikora", "copyright": "GPL-3.0", "shortDescription": "Alle Spiele aller Plattformen in einer Bibliothek", "license": "GPL-3.0", "licenseFile": "../LICENSE", "icon": ["icons/icon.ico", "icons/icon.png"], "windows": { "webviewInstallMode": { "type": "downloadBootstrapper" }, "nsis": { "languages": ["German", "English"], "installMode": "currentUser", "installerHooks": "hooks.nsh" } } },
+  "plugins": { "updater": { "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDg3RjQ3QjZFMUFGRTVBNzUKUldSMVd2NGFibnYwaDNpMWFSNTZxZmNmOG5rSjBZNFBUdzdTV2hEL1FDVlRFQXRIeTdneHRjQUwK", "requireSignedVersion": true, "endpoints": ["https://github.com/Leikora/Leikora/releases/latest/download/latest.json"], "windows": { "installMode": "passive" } } }
+}

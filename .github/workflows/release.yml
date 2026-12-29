@@ -1,0 +1,63 @@
+name: Release
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    env:
+      TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+      TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Check version and signing key
+        shell: bash
+        run: |
+          version=$(jq -r .version src-tauri/tauri.conf.json)
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          test -n "$TAURI_SIGNING_PRIVATE_KEY"
+          test -n "$(jq -r .plugins.updater.pubkey src-tauri/tauri.conf.json)"
+
+      - name: Build the installer
+        shell: bash
+        run: |
+          cargo install tauri-cli --version "^2" --locked
+          cargo tauri build
+          mkdir -p dist/unsigned
+          cp target/release/bundle/nsis/Leikora_*-setup.exe dist/unsigned/
+
+      - uses: actions/upload-artifact@v7
+        id: unsigned
+        with:
+          name: unsigned
+          path: dist/unsigned
+
+      - name: Sign with SignPath
+        if: vars.SIGNPATH_ORGANIZATION_ID != ''
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_POLICY_SLUG }}
+          github-artifact-id: ${{ steps.unsigned.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: dist/signed
+
+      - name: Sign for the updater and write latest.json
+        shell: bash
+        run: |
+          setup=$(ls dist/signed/*-setup.exe 2>/dev/null || ls dist/unsigned/*-setup.exe)
+          cargo run -p leikora-core --example release -- manifest "$setup"
+
+      - name: Create a draft release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "v$VERSION" dist/release/* --draft --target "$GITHUB_SHA" --title "Leikora $VERSION" --notes-file dist/notes.md

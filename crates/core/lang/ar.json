@@ -2039,5 +2039,11 @@
 "Profile background": "خلفية الملف الشخصي",
 "No picture": "بلا صورة",
 "Artwork in the background": "رسومات الألعاب في الخلفية",
-"The store and wishlist show a different game with every visit. In your profile you pick one from your library yourself.": "يعرض المتجر وقائمة الأمنيات لعبة مختلفة في كل زيارة. وفي ملفك الشخصي تختار بنفسك لعبة من مكتبتك."
+"The store and wishlist show a different game with every visit. In your profile you pick one from your library yourself.": "يعرض المتجر وقائمة الأمنيات لعبة مختلفة في كل زيارة. وفي ملفك الشخصي تختار بنفسك لعبة من مكتبتك.",
+"The store in the light of the featured game": "المتجر بأجواء اللعبة المميزة",
+"The artwork in the background now always belongs to the large featured game and fades over with it.": "الرسمة في الخلفية تخص الآن دائمًا اللعبة المعروضة بحجم كبير وتتبدل معها بتلاشٍ ناعم.",
+"Taking a short break, goes on by itself": "استراحة قصيرة، ثم يتابع تلقائيًا",
+"Steam is not taking more requests right now. It goes on by itself in a few minutes.": "لا يقبل Steam المزيد من الطلبات الآن. سيتابع تلقائيًا بعد بضع دقائق.",
+"Store search without dropouts": "بحث في المتجر بلا انقطاع",
+"Search pages you opened are there at once next time and get refreshed in the background. Leikora asks Steam less often and goes on by itself after a break.": "صفحات البحث التي فتحتها تظهر فورًا في المرة التالية وتُحدَّث في الخلفية. يرسل Leikora طلبات أقل إلى Steam ويتابع تلقائيًا بعد التوقف."
 }

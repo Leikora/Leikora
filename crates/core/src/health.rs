@@ -1,5 +1,5 @@
 use crate::{
-    http::{json, send, J},
+    http::{json, send, Paused, J},
     platforms::Ctx,
     store,
 };
@@ -54,7 +54,7 @@ fn up(ctx: &Ctx, url: &str) -> bool {
         if n > 0 && !ctx.http.mocked() {
             std::thread::sleep(std::time::Duration::from_secs(4))
         }
-        send(ctx.http.get(url)).is_ok_and(|r| r.status().as_u16() < 500)
+        send(ctx.http.get(url)).map_or_else(|e| e.is::<Paused>(), |r| r.status().as_u16() < 500)
     })
 }
 

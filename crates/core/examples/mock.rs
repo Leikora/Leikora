@@ -52,6 +52,8 @@ pub static EXTRA: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsiz
 pub static DARK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 pub static READY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub static JAM: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub static ASKED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 pub static TROUBLE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 pub static DEMO: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 pub static ONLY_ONE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -985,7 +987,10 @@ pub fn upstream() -> String {
                 let (st, head, out) = match loc {
                     Some(l) => (302, format!("Location: {l}\r\n"), String::new()),
                     None => {
-                        let (st, v) = route(&u, method, &String::from_utf8_lossy(&body));
+                        use std::sync::atomic::Ordering::SeqCst;
+                        let steam = u.starts_with("/api.steampowered.com/") || u.starts_with("/store.steampowered.com/");
+                        ASKED.fetch_add(steam as usize, SeqCst);
+                        let (st, v) = if steam && JAM.load(SeqCst) { (429, json!({})) } else { route(&u, method, &String::from_utf8_lossy(&body)) };
                         if st == 404 {
                             eprintln!("MOCK 404 {u}")
                         }

@@ -104,7 +104,7 @@ pub fn deals(ctx: &Ctx, shop: &str, page: u64) -> Result<Value> {
                 json!({"more": i.len() >= 20, "items": i})
             }
             "epic" => {
-                let v = crate::browse::page(ctx, "epic", &json!({"sale": true, "sort": "pop"}), page * 48)?;
+                let v = crate::browse::page(ctx, "epic", &json!({"sale": true, "sort": "pop"}), page * 48, false)?;
                 json!({"more": v["next"].is_number(), "items": v["items"]})
             }
             _ => bail!("Unbekannter Shop"),
@@ -121,7 +121,7 @@ pub fn pool(ctx: &Ctx, shop: &str) -> Result<Value> {
         } else if shop != "steam" {
             let mut at = 0;
             for _ in 0..2 {
-                let v = crate::browse::page(ctx, shop, &json!({"sale": true, "sort": "pop"}), at)?;
+                let v = crate::browse::page(ctx, shop, &json!({"sale": true, "sort": "pop"}), at, false)?;
                 o.extend(v.arr("/items").iter().cloned());
                 match v["next"].as_u64() {
                     Some(n) => at = n,

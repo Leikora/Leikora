@@ -1904,5 +1904,11 @@
 "Profile background": "个人资料背景",
 "No picture": "无图片",
 "Artwork in the background": "背景中的游戏插画",
-"The store and wishlist show a different game with every visit. In your profile you pick one from your library yourself.": "商店和愿望单每次打开都会展示不同的游戏。在个人资料中，你可以从游戏库里自己挑选。"
+"The store and wishlist show a different game with every visit. In your profile you pick one from your library yourself.": "商店和愿望单每次打开都会展示不同的游戏。在个人资料中，你可以从游戏库里自己挑选。",
+"The store in the light of the featured game": "商店随主推游戏变换氛围",
+"The artwork in the background now always belongs to the large featured game and fades over with it.": "背景插画现在始终属于大图展示的游戏，并随它一起淡入淡出切换。",
+"Taking a short break, goes on by itself": "短暂暂停,稍后自动继续",
+"Steam is not taking more requests right now. It goes on by itself in a few minutes.": "Steam 目前不再接受请求。几分钟后会自动继续。",
+"Store search without dropouts": "商店搜索不再中断",
+"Search pages you opened are there at once next time and get refreshed in the background. Leikora asks Steam less often and goes on by itself after a break.": "打开过的搜索页面下次会立即显示,并在后台刷新。Leikora 减少了对 Steam 的请求,暂停后会自动继续。"
 }

@@ -124,6 +124,7 @@ const refresh = () => {
   }, 250);
 };
 const ON = {
+  pad: p => (RAW[p.i] = p.s),
   buys: p => {
     const b = $(`[data-buys="${p.platform}"]`);
     if (b?.disabled && p.n) b.textContent = T(`Wird gelesen … ${num(p.n)}`, X`Reading … ${num(p.n)}`);

@@ -159,7 +159,7 @@ pub fn shots(ctx: &Ctx) -> Result<Vec<(String, PathBuf, i64)>> {
         }
     }
     for e in es.iter().filter(|e| e.installed) {
-        if let Some(d) = &e.install_dir {
+        if let Some(d) = e.install_dir.as_ref().filter(|_| !shared(e, &es)) {
             let mut ds = vec![];
             shot_dirs(Path::new(d), 3, &mut ds);
             for x in ds {
@@ -180,6 +180,12 @@ pub fn shots(ctx: &Ctx) -> Result<Vec<(String, PathBuf, i64)>> {
         .collect();
     out.sort_by_key(|x| std::cmp::Reverse(x.2));
     Ok(out)
+}
+
+pub fn shared(e: &Entry, all: &[Entry]) -> bool {
+    let Some(d) = e.install_dir.as_deref().filter(|_| e.platform == "manual") else { return false };
+    let me = std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_default();
+    d.trim_end_matches(['\\', '/']).len() < 3 || sys::under(&me, d) || all.iter().filter_map(|o| o.install_dir.as_deref()).any(|o| sys::under(o, d))
 }
 
 pub fn mod_dirs(ctx: &Ctx, key: &str) -> Result<Vec<PathBuf>> {
@@ -463,7 +469,7 @@ pub fn prepare(ctx: &Ctx, p: &Value, dir: &str) -> Result<Vec<String>> {
 pub fn still_on(ctx: &Ctx) -> bool {
     let b: Value = ctx.db.kv("prep_back").unwrap_or_default();
     let dirs: Vec<&str> = b.arr("/dirs").iter().filter_map(Value::as_str).collect();
-    !dirs.is_empty() && sys::processes(true).iter().filter_map(|p| p.2.as_deref()).any(|x| dirs.iter().any(|d| sys::under(x, d)))
+    !dirs.is_empty() && sys::processes(true).iter().filter_map(|p| p.2.as_deref()).any(|x| dirs.iter().any(|d| sys::under(x, d) || x.eq_ignore_ascii_case(d)))
 }
 pub fn restore(ctx: &Ctx) {
     let Some(b) = ctx.db.kv::<Value>("prep_back").filter(|b| b.is_object()) else { return };

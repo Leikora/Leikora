@@ -36,6 +36,11 @@ const offerOf = i => ({
   drm: i.drm,
 });
 
+const cheapest = o => {
+  o.on.sort((a, b) => (worth(a.price, a.currency) ?? 1e12) - (worth(b.price, b.currency) ?? 1e12));
+  const b = o.on[0];
+  Object.assign(o, { price: b.price, regular: b.regular, cut: b.cut, currency: b.currency, shop: b.shop });
+};
 function joinInto(map, i) {
   const k = norm(i.title),
     o = map.get(k),
@@ -47,9 +52,7 @@ function joinInto(map, i) {
   }
   if (o.on.some(x => x.p === n.p)) return null;
   o.on.push(n);
-  o.on.sort((a, b) => (worth(a.price, a.currency) ?? 1e12) - (worth(b.price, b.currency) ?? 1e12));
-  const b = o.on[0];
-  Object.assign(o, { price: b.price, regular: b.regular, cut: b.cut, currency: b.currency, shop: b.shop });
+  cheapest(o);
   for (const f of ['steam', 'gog', 'gog_url', 'demo_url', 'demo', 'soon', 'epic', 'short', 'rating', 'votes', 'date']) o[f] ??= i[f];
   if (!o.t?.length && i.t?.length) o.t = i.t;
   return o;
@@ -799,15 +802,16 @@ function store(main, _, top) {
     n = 0;
   const { quiet, swap } = steady(sc),
     cards = Object.fromEntries(shops.map(id => [id, shopCard(id)]));
-  let soft = false,
-    staged = false;
+  let soft = false;
   const here = hist[pos],
     up = new Set(),
     rows = [],
     began = performance.now();
+  const paint_ = follow(sc);
   const show = i => {
-    n = i;
+    here.n = n = i;
     const f = feat[i];
+    paint_(f, feat[(i + 1) % feat.length]);
     box.replaceChildren(
       h(
         'button.feature',
@@ -833,10 +837,8 @@ function store(main, _, top) {
     feat.forEach(f => up.add(norm(f.title)));
     front.classList.toggle('solo', feat.length < 2);
     front.replaceChildren(...[box, feat.length > 1 && pager].filter(Boolean));
-    show(0);
+    show(feat[here.n] ? here.n : 0);
     rows.forEach(r => r.again());
-    if (!staged) scene(sc, 'store', feat);
-    staged = true;
   };
   const pickFeat = v => {
     if (here.feat) return setFeat(here.feat);

@@ -60,7 +60,8 @@ impl Engine {
             }
         }
         let prep = if act == Action::Play { self.ctx.db.meta(&key)?["prep"].clone() } else { Value::Null };
-        let notes = if prep.is_object() { extras::prepare(&self.ctx, &prep, &watch_dir(&e))? } else { vec![] };
+        let notes = if prep.is_object() { extras::prepare(&self.ctx, &prep, own_exe(&e).unwrap_or(&watch_dir(&e)))? } else { vec![] };
+        let kin = Kin::new(&e, false);
         let go = || -> Result<()> {
             match &l {
                 Launch::Uri { uri } if safe_uri(uri) => sys::open(uri)?,
@@ -79,7 +80,7 @@ impl Engine {
             self.running.lock().unwrap().insert(key.clone(), (at, false));
             self.host.emit("game", json!({"key": key, "state": "starting"}));
             let me = self.clone();
-            std::thread::spawn(move || me.track(key, e, started, at, false));
+            std::thread::spawn(move || me.track(key, e, started, at, kin));
         }
         Ok(if notes.is_empty() { Value::Null } else { json!({"notes": notes}) })
     }
@@ -107,7 +108,7 @@ impl Engine {
         }
         let hit = |e: &Entry| match e.platform.as_str() {
             "emulator" => false,
-            "manual" => e.exe.as_ref().is_some_and(|x| x.replace('/', "\\").eq_ignore_ascii_case(&p)),
+            "manual" => own_exe(e).is_some_and(|x| same(x, &p)),
             _ => sys::under(&p, &watch_dir(e)),
         };
         let l = self.ctx.db.entries()?.into_iter().filter(|e| e.installed && !e.console && hit(e));
@@ -123,16 +124,13 @@ impl Engine {
             }
             r.insert(key.clone(), (at, true));
         }
-        let me = self.clone();
-        std::thread::spawn(move || me.track(key, e, None, at, true));
+        let (me, kin) = (self.clone(), Kin::new(&e, true));
+        std::thread::spawn(move || me.track(key, e, None, at, kin));
         Ok(())
     }
 
-    pub(super) fn track(self: Arc<Self>, key: String, e: Entry, client: Option<(Client, String)>, at: i64, found: bool) {
-        let dir = watch_dir(&e);
-        let alive = || {
-            !dir.is_empty() && sys::processes(true).iter().any(|p| p.2.as_deref().is_some_and(|x| sys::under(x, &dir)) && !p.1.to_lowercase().contains("crash"))
-        };
+    pub(super) fn track(self: Arc<Self>, key: String, e: Entry, client: Option<(Client, String)>, at: i64, mut kin: Kin) {
+        let found = kin.found;
         let mut start = None;
         let (mut played, mut idle);
         played = 0;
@@ -140,11 +138,11 @@ impl Engine {
             if self.running.lock().unwrap().get(&key).map(|r| r.0) != Some(at) {
                 return;
             }
-            if alive() {
+            if kin.alive() {
                 start = Some(sys::now());
                 break;
             }
-            if dir.is_empty() {
+            if kin.dir.is_empty() {
                 break;
             }
             std::thread::sleep(Duration::from_secs(3));
@@ -158,9 +156,9 @@ impl Engine {
             let (count, split) = (self.ctx.db.meta(&key).is_ok_and(|m| m["untimed"] != true), self.on("idle_apart"));
             while gone < 4 {
                 std::thread::sleep(Duration::from_secs(4));
-                if alive() {
+                if kin.alive() {
                     gone = 0;
-                    m.step(sys::now(), sys::front().is_some_and(|p| p.is_empty() || sys::under(&p, &dir)), sys::touch())
+                    m.step(sys::now(), sys::front().is_some_and(|p| p.is_empty() || kin.has(&p)), sys::touch())
                 } else {
                     m.now = sys::now();
                     gone += 1
@@ -208,6 +206,90 @@ impl Engine {
             }
         }
     }
+}
+
+fn same(a: &str, b: &str) -> bool {
+    a.replace('/', "\\").eq_ignore_ascii_case(&b.replace('/', "\\"))
+}
+fn own_exe(e: &Entry) -> Option<&str> {
+    e.exe.as_deref().filter(|x| e.platform == "manual" && !x.to_lowercase().ends_with(".lnk"))
+}
+
+pub(super) struct Kin {
+    dir: String,
+    exe: Option<String>,
+    found: bool,
+    before: HashSet<u32>,
+    ours: HashMap<u32, String>,
+    first: Option<i64>,
+    paths: Vec<String>,
+}
+impl Kin {
+    fn new(e: &Entry, found: bool) -> Self {
+        let exe = own_exe(e).map(str::to_string);
+        let before = if exe.is_some() { sys::processes(false).iter().map(|p| p.0).collect() } else { HashSet::new() };
+        Self { dir: watch_dir(e), exe, found, before, ours: HashMap::new(), first: None, paths: vec![] }
+    }
+    fn alive(&mut self) -> bool {
+        !self.dir.is_empty() && self.look(&sys::processes(true), sys::now())
+    }
+    fn has(&self, p: &str) -> bool {
+        if self.exe.is_some() {
+            self.paths.iter().any(|x| same(x, p))
+        } else {
+            sys::under(p, &self.dir)
+        }
+    }
+    fn look(&mut self, all: &[sys::Proc], now: i64) -> bool {
+        const OTHER: [&str; 9] = ["chrome", "msedge", "msedgewebview2", "firefox", "opera", "brave", "vivaldi", "explorer", "leikora"];
+        let game = |p: &sys::Proc| {
+            let n = p.1.to_lowercase();
+            !n.contains("crash") && !OTHER.contains(&n.trim_end_matches(".exe"))
+        };
+        let Some(exe) = &self.exe else {
+            return all.iter().any(|p| p.2.as_deref().is_some_and(|x| sys::under(x, &self.dir)) && game(p));
+        };
+        let early = self.first.is_none_or(|t| now - t < 20);
+        self.ours.retain(|i, name| all.iter().find(|p| p.0 == *i).is_none_or(|p| p.1 == *name));
+        loop {
+            let n = self.ours.len();
+            for p in all.iter().filter(|p| p.0 != 0 && game(p)) {
+                let path = p.2.as_deref().unwrap_or("");
+                let fresh = !self.before.contains(&p.0);
+                if same(path, exe) || fresh && (self.ours.contains_key(&p.3) || early && sys::under(path, &self.dir)) {
+                    self.ours.insert(p.0, p.1.clone());
+                }
+            }
+            if self.ours.len() == n {
+                break;
+            }
+        }
+        self.paths = all.iter().filter(|p| self.ours.contains_key(&p.0) && game(p)).map(|p| p.2.clone().unwrap_or_default()).collect();
+        if !self.paths.is_empty() {
+            self.first.get_or_insert(now);
+        }
+        !self.paths.is_empty()
+    }
+}
+#[test]
+fn nur_das_spiel_selbst_zaehlt() {
+    let p = |id: u32, path: &str, from: u32| (id, path.rsplit('\\').next().unwrap().to_string(), Some(path.to_string()), from);
+    let e = Entry { platform: "manual".into(), exe: Some(r"D:\Games\Start.exe".into()), install_dir: Some(r"D:\Games".into()), ..Default::default() };
+    let new = || Kin { before: [5, 6].into(), ..Kin::new(&e, false) };
+    let rest = [p(5, r"D:\Games\Leikora\Leikora.exe", 1), p(6, r"D:\Games\Steam\steam.exe", 1)];
+    let with = |l: &[sys::Proc]| [&rest[..], l].concat();
+    let mut k = new();
+    assert!(!k.look(&rest, 0), "was vorher lief, ist nicht das Spiel");
+    assert!(k.look(&with(&[p(10, r"d:\games\start.exe", 5)]), 3));
+    let far = r"C:\Users\a\AppData\Roaming\X\Spiel.exe";
+    assert!(k.look(&with(&[p(11, far, 10)]), 60) && k.has(far), "vom Launcher gestartet, auch in einem anderen Ordner");
+    assert!(!k.look(&with(&[p(12, r"D:\Games\itch\itch.exe", 1), p(13, r"C:\x\chrome.exe", 10)]), 64), "Nachbarn und Browser zählen nicht");
+    assert!(!k.look(&with(&[p(11, r"C:\Windows\notepad.exe", 1)]), 68), "eine Nummer kann neu vergeben werden");
+    let mut k = new();
+    assert!(k.look(&with(&[p(20, r"D:\Games\speed2.exe", 19)]), 3), "der Starter war schon wieder weg");
+    let steam = Entry { platform: "steam".into(), install_dir: Some(r"D:\Games\Steam\common\X".into()), ..Default::default() };
+    let mut k = Kin::new(&steam, false);
+    assert!(!k.look(&rest, 0) && k.look(&with(&[p(30, r"D:\Games\Steam\common\X\bin\x.exe", 6)]), 3));
 }
 
 const AWAY: i64 = 600;

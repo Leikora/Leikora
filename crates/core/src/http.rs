@@ -1,7 +1,11 @@
 use anyhow::{anyhow, bail, Result};
 use reqwest::blocking::{Client, RequestBuilder};
 use serde_json::Value;
-use std::time::Duration;
+use std::{
+    collections::{BTreeMap, VecDeque},
+    sync::Mutex,
+    time::{Duration, Instant},
+};
 
 #[derive(Debug)]
 pub struct AuthExpired;
@@ -67,8 +71,95 @@ impl Http {
     }
 }
 
+#[derive(Debug)]
+pub struct Paused;
+impl std::fmt::Display for Paused {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        write!(f, "Steam nimmt gerade keine weiteren Anfragen an. In ein paar Minuten geht es von selbst weiter.")
+    }
+}
+impl std::error::Error for Paused {}
+
+const STORE: &str = "store.steampowered.com";
+const SPAN: Duration = Duration::from_secs(300);
+const MOST: usize = 150;
+#[derive(Default)]
+struct Pace {
+    asked: VecDeque<Instant>,
+    until: Option<Instant>,
+    strikes: u32,
+}
+static PACE: Mutex<BTreeMap<String, Pace>> = Mutex::new(BTreeMap::new());
+
+fn paced(u: &reqwest::Url) -> Option<(String, bool)> {
+    let host = u.host_str()?;
+    let (name, real) = if host == "127.0.0.1" { (u.path_segments()?.next()?, false) } else { (host, true) };
+    let port = if real { 0 } else { u.port().unwrap_or(0) };
+    [STORE, "api.steampowered.com"].contains(&name).then(|| (format!("{port}/{name}"), real))
+}
+fn may_ask(key: &str, real: bool) -> Result<()> {
+    let mut all = PACE.lock().unwrap_or_else(|e| e.into_inner());
+    let p = all.entry(key.into()).or_default();
+    let now = Instant::now();
+    if p.until.is_some_and(|t| t > now) {
+        return Err(Paused.into());
+    }
+    if real && key.ends_with(STORE) {
+        while p.asked.front().is_some_and(|t| now.duration_since(*t) > SPAN) {
+            p.asked.pop_front();
+        }
+        if p.asked.len() >= MOST {
+            p.until = p.asked.get(MOST / 3).map(|t| *t + SPAN);
+            return Err(Paused.into());
+        }
+        p.asked.push_back(now)
+    }
+    Ok(())
+}
+fn full(key: &str, r: &reqwest::blocking::Response) -> bool {
+    let st = r.status().as_u16();
+    let refused = st == 429 || st == 403 && key.ends_with(STORE);
+    let mut all = PACE.lock().unwrap_or_else(|e| e.into_inner());
+    let p = all.entry(key.into()).or_default();
+    let now = Instant::now();
+    if !refused {
+        if r.status().is_success() && p.until.is_none_or(|t| t <= now) {
+            p.strikes = 0
+        }
+        return false;
+    }
+    if p.until.is_some_and(|t| t > now) {
+        return true;
+    }
+    let told = r.headers().get("retry-after").and_then(|v| v.to_str().ok()?.parse::<u64>().ok());
+    p.until = Some(now + Duration::from_secs(told.unwrap_or(60 << p.strikes.min(2)).clamp(30, 600)));
+    p.strikes += 1;
+    true
+}
+impl Http {
+    pub fn pause(&self) -> u64 {
+        let port = self.mock.as_ref().and_then(|m| m.rsplit(':').next()).unwrap_or("0").to_string() + "/";
+        let now = Instant::now();
+        let all = PACE.lock().unwrap_or_else(|e| e.into_inner());
+        all.iter().filter(|(k, _)| k.starts_with(&port)).filter_map(|(_, p)| p.until?.checked_duration_since(now)).map(|d| d.as_secs() + 1).max().unwrap_or(0)
+    }
+}
+
 pub fn send(r: RequestBuilder) -> Result<reqwest::blocking::Response> {
-    r.send().map_err(|e| anyhow!("Keine Verbindung: {}", e.without_url()))
+    let lost = |e: reqwest::Error| anyhow!("Keine Verbindung: {}", e.without_url());
+    let (client, req) = r.build_split();
+    let req = req.map_err(lost)?;
+    let host = paced(req.url());
+    if let Some((key, real)) = &host {
+        may_ask(key, *real)?
+    }
+    let got = client.execute(req).map_err(lost)?;
+    if let Some((key, _)) = &host {
+        if full(key, &got) {
+            return Err(Paused.into());
+        }
+    }
+    Ok(got)
 }
 pub fn fine(r: reqwest::blocking::Response) -> Result<reqwest::blocking::Response> {
     r.error_for_status().map_err(|e| e.without_url().into())

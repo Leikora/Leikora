@@ -64,8 +64,10 @@ function catalogRun(f, ask_ = api) {
     { price: i => worth(i.price, i.currency) ?? 1e12, cut: i => -(i.cut || 0), new: i => -(i.date || 0), rating: i => -(i.rating || 0) }[sort] || (() => 0);
   const fetch_ = async s => {
     try {
-      const r = await ask_('browse', { shop: s.id, filter: ask, from: s.from });
+      const q = { shop: s.id, filter: ask, from: s.from },
+        r = await ask_('browse', ask_ === api ? { ...q, aged: true } : q);
       if (!r) return void (s.more = false);
+      if (r.aged) run.aged.push(q);
       s.note = r.note;
       s.total = r.total ?? s.total;
       s.more = r.next != null;
@@ -75,13 +77,29 @@ function catalogRun(f, ask_ = api) {
     } catch (e) {
       s.more = false;
       s.err = String(e);
-      checkNet();
+      const pause = s.id === 'steam' && ask_ === api ? await api('pause').catch(() => 0) : 0;
+      if (pause) s.back = performance.now() + pause * 1000;
+      else checkNet();
     }
   };
   const run = {
     src,
     list: [],
+    aged: [],
     end: false,
+    async renew(show) {
+      for (let q; (q = run.aged.shift());) {
+        const r = await newest('browse', q).catch(() => null);
+        for (const i of r?.items || []) {
+          const o = map.get(norm(i.title)),
+            x = o?.on.find(x => x.p === i.p);
+          if (!x || (x.price === i.price && x.cut === i.cut)) continue;
+          Object.assign(x, offerOf(i));
+          cheapest(o);
+          show(o);
+        }
+      }
+    },
     async next(count = 48) {
       const add = [];
       let rounds = 0;
@@ -223,15 +241,17 @@ function browse(main, _, top) {
             'span',
             {},
             SHORT[id] || P(id).name,
-            s?.err
-              ? s.err.includes('lädt noch')
-                ? h('small', {}, T('Preisliste lädt noch', 'Price list still loading'))
-                : h('small.err', {}, T('Antwortet gerade nicht', 'Not responding'))
-              : s?.note
-                ? h('small', {}, why[s.note])
-                : id === 'playstation'
-                  ? h('small', {}, T('Nur aktuelle Angebote', 'Current deals only'))
-                  : ''
+            s?.back
+              ? h('small', {}, T('Macht kurz Pause, geht von selbst weiter', 'Taking a short break, goes on by itself'))
+              : s?.err
+                ? s.err.includes('lädt noch')
+                  ? h('small', {}, T('Preisliste lädt noch', 'Price list still loading'))
+                  : h('small.err', {}, T('Antwortet gerade nicht', 'Not responding'))
+                : s?.note
+                  ? h('small', {}, why[s.note])
+                  : id === 'playstation'
+                    ? h('small', {}, T('Nur aktuelle Angebote', 'Current deals only'))
+                    : ''
           ),
           h('em', {}, s?.total != null && !s.note ? s.total.toLocaleString(loc()) : '')
         );
@@ -392,7 +412,7 @@ function browse(main, _, top) {
       .filter(Boolean)
       .concat((i.t || []).length ? [] : (i.tn || []).map(t => t[0]))
       .slice(0, 5);
-    return h(
+    const e = h(
       'button.brow',
       { onclick: () => go('detail', pickHit(i)) },
       pic(imgs(i), ph),
@@ -426,6 +446,8 @@ function browse(main, _, top) {
           )
       )
     );
+    e.item = i;
+    return e;
   };
   function draw() {
     const r = cur();
@@ -446,6 +468,16 @@ function browse(main, _, top) {
         : games_(r.list.length) + (r.end ? '' : T(' geladen', ' loaded'))
       : '';
     foot.replaceChildren(
+      r.src.some(s => s.back)
+        ? h(
+            'p.muted',
+            {},
+            T(
+              'Steam nimmt gerade keine weiteren Anfragen an. In ein paar Minuten geht es von selbst weiter.',
+              'Steam is not taking more requests right now. It goes on by itself in a few minutes.'
+            )
+          )
+        : '',
       hid ? h('p.muted', {}, T(`${games_(hid)} aus deiner Bibliothek ausgeblendet`, X`${games_(hid)} from your library hidden`)) : '',
       r.busy
         ? h('div.loading', { role: 'status' }, T('Frage Shops ab …', 'Asking the shops …'))
@@ -458,7 +490,7 @@ function browse(main, _, top) {
                 h(
                   'div',
                   {},
-                  r.src.length && r.src.every(s => s.err)
+                  r.src.length && r.src.every(s => s.err || s.back)
                     ? [
                         h(
                           'h2',
@@ -475,9 +507,35 @@ function browse(main, _, top) {
                       ]
                 )
               )
-            : h('p.muted', {}, T('Das waren alle Treffer.', 'That is everything.'))
+            : r.src.some(s => s.back)
+              ? ''
+              : h('p.muted', {}, T('Das waren alle Treffer.', 'That is everything.'))
     );
   }
+  const reprice = o => {
+    const e = [...grid.children].find(e => e.item === o);
+    if (!e) return;
+    if (BF.list) return e.replaceWith(line(o));
+    e.querySelector('.b').replaceWith(tileText(o));
+    e.querySelector('.dots')?.replaceWith(shopDots(o) || '');
+  };
+  function comeBack(r) {
+    const s = r.src.find(s => s.back && !s.timer);
+    if (!s) return;
+    s.timer = setTimeout(
+      () => {
+        Object.assign(s, { back: 0, timer: 0, err: null, more: true });
+        r.end = false;
+        if (same(r) && !r.busy) r.wake();
+      },
+      Math.max(1000, s.back - performance.now())
+    );
+  }
+  const awake = r =>
+    (r.wake = () => {
+      drawShops();
+      r.list.length < 48 ? step_(r) : tail(r);
+    });
   async function step_(r) {
     if (r.busy) return;
     foot.replaceChildren(h('div.loading', { role: 'status' }, T('Frage Shops ab …', 'Asking the shops …')));
@@ -488,7 +546,9 @@ function browse(main, _, top) {
     r.busy = r.next();
     await r.busy;
     r.busy = null;
+    comeBack(r);
     if (!same(r)) return;
+    r.renew(o => same(r) && reprice(o));
     if (!n || r.list.slice(0, n).some(i => i.dirty)) {
       r.list.forEach(i => delete i.dirty);
       draw();
@@ -502,6 +562,7 @@ function browse(main, _, top) {
     if (BR) return draw();
     BR = catalogRun(BF);
     [at.bf, at.br] = [BF, BR];
+    awake(BR);
     grid.replaceChildren();
     head.textContent = '';
     return step_(BR);
@@ -517,6 +578,7 @@ function browse(main, _, top) {
   main.replaceChildren(sc);
   panel();
   if (BR) {
+    awake(BR);
     draw();
     sc.scrollTop = top || 0;
     const r = BR;

@@ -393,9 +393,13 @@ pub fn dir_size(p: &Path) -> u64 {
 
 pub fn storage(ctx: &Ctx) -> Result<Value> {
     let mut games = vec![];
-    for e in ctx.db.entries()?.into_iter().filter(|e| e.installed) {
+    let all = ctx.db.entries()?;
+    for e in all.iter().filter(|e| e.installed) {
         let dir = e.install_dir.clone().unwrap_or_default();
         let size = e.size.filter(|s| *s > 0).or_else(|| {
+            if crate::extras::shared(e, &all) {
+                return std::fs::metadata(e.exe.as_ref()?).ok().map(|m| m.len());
+            }
             if dir.is_empty() || !Path::new(&dir).is_dir() {
                 return None;
             }

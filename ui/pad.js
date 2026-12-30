@@ -1,4 +1,4 @@
-const PAD = { dev: 'key', el: null, sig: '', rect: null, own: null, want: null, held: {}, at: {}, moved: 0 };
+const PAD = { dev: 'key', el: null, sig: '', rect: null, own: null, want: null, held: {}, at: {}, free: {}, moved: 0 };
 const GLYPH = () => ({
   key: { a: 'Enter', b: 'Esc', x: 'X', y: 'Y', lb: 'Q', rb: 'E', lt: T('Bild ↑', 'PgUp'), rt: T('Bild ↓', 'PgDn'), start: 'M', u: '↑', d: '↓' },
   xbox: { a: 'A', b: 'B', x: 'X', y: 'Y', lb: 'LB', rb: 'RB', lt: 'LT', rt: 'RT', start: '☰', u: '↑', d: '↓' },
@@ -477,48 +477,66 @@ function hints() {
   $('#nav').dataset.r = g.rb;
 }
 
+const RAW = {};
+const STICK = /stick|hotas|hosas|throttle|wheel|pedal|rudder|shifter|vjoy|virpil|vkb|t\.?16000|warthog|fanatec|moza|simagic/i;
+const isPs = id => /054c|dualsense|dualshock/i.test(id) || (/wireless controller/i.test(id) && !/xbox|045e/i.test(id));
+function sources() {
+  const web = document.hasFocus() ? [...(navigator.getGamepads?.() || [])].filter(p => p?.connected) : [],
+    good = web.filter(p => p.mapping === 'standard').map(webPad);
+  for (const i in RAW) if (RAW[i]) good.push(rawPad(i, RAW[i]));
+  return good.length
+    ? good
+    : web
+        .filter(p => !STICK.test(p.id))
+        .slice(0, 1)
+        .map(webPad);
+}
+function stick(x, y) {
+  const side = Math.abs(x) >= Math.abs(y);
+  return { l: side && x < -0.6, r: side && x > 0.6, u: !side && y < -0.6, d: !side && y > 0.6 };
+}
+function webPad(p) {
+  const b = i => !!p.buttons[i]?.pressed,
+    [x = 0, y = 0, , ry = 0] = p.axes,
+    s = stick(x, y),
+    on = { l: b(14) || s.l, r: b(15) || s.r, u: b(12) || s.u, d: b(13) || s.d };
+  ['a', 'b', 'x', 'y', 'lb', 'rb', 'lt', 'rt', 'select', 'start'].forEach((n, i) => (on[n] = b(i)));
+  return { id: `web${p.index}`, dev: isPs(p.id) ? 'ps' : 'xbox', on, ry };
+}
+function rawPad(i, [m, lt, rt, x, y, ry]) {
+  const s = stick(x / 32768, -y / 32768),
+    on = { l: !!(m & 4) || s.l, r: !!(m & 8) || s.r, u: !!(m & 1) || s.u, d: !!(m & 2) || s.d, lt: lt > 120, rt: rt > 120 };
+  Object.entries({ a: 0x1000, b: 0x2000, x: 0x4000, y: 0x8000, lb: 0x100, rb: 0x200, select: 0x20, start: 0x10 }).forEach(([n, v]) => (on[n] = !!(m & v)));
+  return { id: `raw${i}`, dev: 'xbox', on, ry: -ry / 32768 };
+}
 function poll() {
   PAD.raf = requestAnimationFrame(poll);
-  if (!document.hasFocus()) {
-    PAD.ready = false;
-    return;
+  const src = sources(),
+    was = PAD.free,
+    t = performance.now(),
+    now = {};
+  PAD.free = {};
+  for (const p of src) {
+    const f = (PAD.free[p.id] = was[p.id] || {});
+    if (Math.abs(p.ry) < 0.2) f.ry = 1;
+    if (f.ry && Math.abs(p.ry) > 0.25 && scopeOf().id === 'main') {
+      $('#main .scroll')?.scrollBy(0, p.ry * 22);
+      device(p.dev);
+      break;
+    }
   }
-  const pad = [...(navigator.getGamepads?.() || [])].find(p => p?.connected);
-  if (!pad) return;
-  const b = i => !!pad.buttons[i]?.pressed,
-    [x = 0, y = 0, , ry = 0] = pad.axes;
-  if (!PAD.ready) {
-    PAD.ready = !pad.buttons.some(k => k.pressed);
-    return;
+  for (const p of src) {
+    const f = (PAD.free[p.id] ??= was[p.id] || {});
+    for (const n in p.on)
+      if (!p.on[n]) f[n] = 1;
+      else if (f[n]) now[n] ??= p.dev;
   }
-  const side = Math.abs(x) >= Math.abs(y),
-    state = {
-      l: b(14) || (side && x < -0.6),
-      r: b(15) || (side && x > 0.6),
-      u: b(12) || (!side && y < -0.6),
-      d: b(13) || (!side && y > 0.6),
-      a: b(0),
-      b: b(1),
-      x: b(2),
-      y: b(3),
-      lb: b(4),
-      rb: b(5),
-      lt: b(6),
-      rt: b(7),
-      select: b(8),
-      start: b(9),
-    },
-    t = performance.now();
-  if (Math.abs(ry) > 0.25 && scopeOf().id === 'main') {
-    $('#main .scroll')?.scrollBy(0, ry * 22);
-    device(/054c|dualsense|dualshock|wireless controller/i.test(pad.id) ? 'ps' : 'xbox');
-  }
-  for (const n in state) {
-    if (!state[n]) PAD.held[n] = 0;
+  for (const n of ['l', 'r', 'u', 'd', 'a', 'b', 'x', 'y', 'lb', 'rb', 'lt', 'rt', 'select', 'start']) {
+    if (!now[n]) PAD.held[n] = 0;
     else if (!PAD.held[n]) {
       PAD.held[n] = 1;
       PAD.at[n] = t + 400;
-      device(/054c|dualsense|dualshock|wireless controller/i.test(pad.id) ? 'ps' : 'xbox');
+      device(now[n]);
       command(n);
     } else if (t > PAD.at[n] && (['l', 'r', 'u', 'd', 'lt', 'rt'].includes(n) || (n === 'x' && scopeOf().osk))) {
       PAD.at[n] = t + 95;

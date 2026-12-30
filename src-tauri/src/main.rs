@@ -13,7 +13,7 @@ use serde_json::{json, Value};
 use std::{
     path::PathBuf,
     sync::{
-        atomic::{AtomicBool, AtomicU32, Ordering},
+        atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering},
         mpsc, Arc, LazyLock, Mutex, OnceLock,
     },
     time::{Duration, Instant},
@@ -392,6 +392,30 @@ fn tray_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     )
 }
 static ASKING: AtomicBool = AtomicBool::new(false);
+static FEEL: AtomicU64 = AtomicU64::new(0);
+
+fn feel_pads(app: &AppHandle, on: bool) {
+    let turn = FEEL.fetch_add(1, Ordering::SeqCst) + 1;
+    let app = app.clone();
+    std::thread::spawn(move || {
+        (0..4).for_each(|i| drop(app.emit_to("main", "pad", json!({"i": i, "s": null}))));
+        let (mut last, mut look) = ([None; 4], [Instant::now(); 4]);
+        while on && FEEL.load(Ordering::SeqCst) == turn {
+            let front = leikora_core::sys::in_front();
+            for i in 0..4 {
+                let now = if front && (last[i].is_some() || Instant::now() >= look[i]) { leikora_core::sys::pad_state(i as u32) } else { None };
+                if front && now.is_none() && Instant::now() >= look[i] {
+                    look[i] = Instant::now() + Duration::from_secs(2)
+                }
+                if now != last[i] {
+                    last[i] = now;
+                    let _ = app.emit_to("main", "pad", json!({"i": i, "s": now}));
+                }
+            }
+            std::thread::sleep(Duration::from_millis(if front { 12 } else { 250 }))
+        }
+    });
+}
 
 #[cfg(windows)]
 fn thrift(w: &WebviewWindow, on: bool) {
@@ -640,6 +664,7 @@ fn toggle_quick(app: &AppHandle) {
 }
 #[tauri::command]
 fn fullscreen(window: tauri::WebviewWindow, on: bool, zoom: f64) {
+    feel_pads(window.app_handle(), on);
     let _ = window.set_fullscreen(on);
     let _ = window.set_zoom(if on { zoom.clamp(0.5, 4.0) } else { 1.0 });
 }
@@ -803,6 +828,9 @@ fn main() {
                 jumplist::name_process(&app.config().identifier)
             }
             let _ = ENGINE.set(Engine::new(dir, host, None)?);
+            if let Some(e) = ENGINE.get() {
+                e.keep_autostart()
+            }
             let auto = std::env::args().any(|a| a == "--hintergrund");
             let how = setting("start_as");
             let small = auto && how == "min";

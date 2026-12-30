@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.7.4
+**The artwork in the store follows the featured game.**
+
+### Improved
+- The artwork behind the store always belongs to the large featured game and fades over together with it. If a game has no wide artwork, its cover picture stands there softly blurred.
+- When you come back to the store, the same featured game is still there.
+- Search pages of all shops that you opened once are there at once for the next 24 hours. Leikora refreshes them in the background, and only changed prices are swapped.
+- Sorting by price or discount asks Steam once for the whole list instead of again for every page.
+
+### Fixed
+- After many searches in a short time, Steam stops answering for a few minutes. Leikora now limits its requests so that this rarely happens. If it does, it stops asking, shows what it already has, says so, and goes on by itself.
+- Games you added yourself no longer count as running forever when other programs, such as Leikora or Steam, sit in the same folder. Only the file you chose and what it starts count now, also when it starts the game from another folder. The storage page no longer counts the whole shared folder for such a game either.
+- “Start with Windows” stays on after you install a new version over the old one. If an earlier update turned it off, choose it once more.
+- Sofa mode reacts to your controller again when joysticks, a throttle or a wheel are connected as well. A controller always comes first now, and buttons or axes that are permanently on no longer block it.
+
+### Updating
+If you used the installer, Leikora offers this version by itself, or under Settings, About and help. You can also download `Leikora_0.7.4_x64-setup.exe` below and run it. Your library, settings and sign-ins stay.
+
 ## 0.7.3
 **One friends list for all your platforms, playtime for every start, your Steam family, and a security check of the whole program.**
 

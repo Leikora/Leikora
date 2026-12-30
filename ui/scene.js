@@ -40,6 +40,48 @@ async function scene(sc, place, games, inOrder) {
   if (sc.isConnected) light();
 }
 
+const wideOf = async g => {
+  const u = safeImg(await api('hero', { title: g.title, steam: appOf(g) }).catch(() => null));
+  if (u && (await loadWide(u))) return { u };
+  const b = [g.large, ...imgs(g)].map(safeImg).find(Boolean);
+  return b ? { u: b, low: true } : null;
+};
+function follow(sc) {
+  const known = new Map(),
+    box = h('div.art.behind.scene', { 'aria-hidden': 'true' });
+  let turn = 0,
+    on;
+  const find_ = g => {
+    const k = norm(g.title);
+    if (!known.has(k)) known.set(k, wideOf(g));
+    return known.get(k);
+  };
+  const leave = e => {
+    e.classList.add('out');
+    setTimeout(() => e.remove(), 1300);
+  };
+  return async (g, next) => {
+    const me = ++turn,
+      a = await find_(g);
+    if (me !== turn || !sc.isConnected) return;
+    if (on !== a?.u) {
+      const e = a && h('img', { alt: '', draggable: false, class: a.low ? 'low' : '', src: local(a.u) });
+      if (e) await e.decode().catch(() => {});
+      if (me !== turn || !sc.isConnected) return;
+      if (!box.isConnected) {
+        sc.classList.add('stagey');
+        sc.prepend(box);
+      }
+      box.querySelectorAll('.lay:not(.out)').forEach(leave);
+      if (e) box.append(h('div.lay', { class: SCENE.url === a.u ? 'still' : '' }, e));
+      on = a?.u;
+      SCENE.url = on;
+      light(on ? [on] : []);
+    }
+    if (next) find_(next);
+  };
+}
+
 async function wideArts(grid, g, use, own = heroes(g), kind = 'hero') {
   const wide_ = kind === 'hero',
     turn = (grid.turn = {}),

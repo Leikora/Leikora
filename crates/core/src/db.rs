@@ -143,6 +143,7 @@ impl Db {
     }
     pub fn prune_cache(&self) {
         let _ = self.c().execute("DELETE FROM cache WHERE at < ?", [crate::sys::now() - 60 * 86400]);
+        let _ = self.c().execute("DELETE FROM cache WHERE at < ? AND (substr(key,1,4)='br2_' OR substr(key,1,7)='sorted_')", [crate::sys::now() - 3 * 86400]);
     }
     pub fn diary(&self) -> Result<Vec<Value>> {
         let c = self.c();

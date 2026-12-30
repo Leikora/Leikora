@@ -1985,5 +1985,11 @@
 "Profile background": "Фон профілю",
 "No picture": "Без зображення",
 "Artwork in the background": "Ілюстрації на фоні",
-"The store and wishlist show a different game with every visit. In your profile you pick one from your library yourself.": "Магазин і список бажаного щоразу показують іншу гру. У профілі ти вибираєш її зі своєї бібліотеки."
+"The store and wishlist show a different game with every visit. In your profile you pick one from your library yourself.": "Магазин і список бажаного щоразу показують іншу гру. У профілі ти вибираєш її зі своєї бібліотеки.",
+"The store in the light of the featured game": "Магазин у світлі головної гри",
+"The artwork in the background now always belongs to the large featured game and fades over with it.": "Ілюстрація на фоні тепер завжди належить до великої показаної гри й плавно змінюється разом із нею.",
+"Taking a short break, goes on by itself": "Коротка пауза, продовжиться саме",
+"Steam is not taking more requests right now. It goes on by itself in a few minutes.": "Steam зараз не приймає нових запитів. За кілька хвилин усе продовжиться саме.",
+"Store search without dropouts": "Пошук у крамниці без збоїв",
+"Search pages you opened are there at once next time and get refreshed in the background. Leikora asks Steam less often and goes on by itself after a break.": "Відкриті сторінки пошуку наступного разу з'являються одразу й оновлюються у фоні. Leikora рідше звертається до Steam і після паузи продовжує сама."
 }

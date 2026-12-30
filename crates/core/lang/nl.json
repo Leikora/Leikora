@@ -1931,5 +1931,11 @@
 "Profile background": "Profielachtergrond",
 "No picture": "Geen afbeelding",
 "Artwork in the background": "Artwork op de achtergrond",
-"The store and wishlist show a different game with every visit. In your profile you pick one from your library yourself.": "De winkel en je verlanglijst tonen bij elk bezoek een andere game. In je profiel kies je er zelf een uit je bibliotheek."
+"The store and wishlist show a different game with every visit. In your profile you pick one from your library yourself.": "De winkel en je verlanglijst tonen bij elk bezoek een andere game. In je profiel kies je er zelf een uit je bibliotheek.",
+"The store in the light of the featured game": "De winkel in het licht van de uitgelichte game",
+"The artwork in the background now always belongs to the large featured game and fades over with it.": "Het artwork op de achtergrond hoort nu altijd bij de groot uitgelichte game en vloeit samen daarmee over.",
+"Taking a short break, goes on by itself": "Korte pauze, gaat vanzelf verder",
+"Steam is not taking more requests right now. It goes on by itself in a few minutes.": "Steam neemt nu geen verzoeken meer aan. Over een paar minuten gaat het vanzelf verder.",
+"Store search without dropouts": "Zoeken in de winkel zonder haperingen",
+"Search pages you opened are there at once next time and get refreshed in the background. Leikora asks Steam less often and goes on by itself after a break.": "Zoekpagina's die je hebt geopend, zijn de volgende keer meteen zichtbaar en worden op de achtergrond bijgewerkt. Leikora vraagt Steam minder vaak en gaat na een pauze vanzelf verder."
 }

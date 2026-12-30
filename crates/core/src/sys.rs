@@ -64,7 +64,7 @@ pub fn helper(p: &str) -> bool {
     ["unins", "setup", "install", "redist", "crash", "update"].iter().any(|w| n.contains(w))
 }
 
-pub type Proc = (u32, String, Option<String>);
+pub type Proc = (u32, String, Option<String>, u32);
 
 pub fn is_running(names: &[&str]) -> bool {
     processes(false).iter().any(|p| names.iter().any(|n| n.eq_ignore_ascii_case(&p.1)))
@@ -155,6 +155,10 @@ mod imp {
             e.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
             let mut ok = Process32FirstW(snap, &mut e);
             while ok != 0 {
+                if e.cntThreads == 0 {
+                    ok = Process32NextW(snap, &mut e);
+                    continue;
+                }
                 let mut path = None;
                 if paths {
                     let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, e.th32ProcessID);
@@ -167,7 +171,7 @@ mod imp {
                         CloseHandle(h);
                     }
                 }
-                out.push((e.th32ProcessID, from_wide(&e.szExeFile), path));
+                out.push((e.th32ProcessID, from_wide(&e.szExeFile), path, e.th32ParentProcessID));
                 ok = Process32NextW(snap, &mut e);
             }
             CloseHandle(snap);
@@ -192,6 +196,17 @@ mod imp {
             let p = if ok { String::from_utf16_lossy(&buf[..n as usize]) } else { String::new() };
             Some(if p.to_lowercase().ends_with("\\applicationframehost.exe") { String::new() } else { p })
         }
+    }
+    pub fn in_front() -> bool {
+        let mut pid = 0;
+        unsafe { GetWindowThreadProcessId(GetForegroundWindow(), &mut pid) };
+        pid == std::process::id()
+    }
+    pub fn pad_state(i: u32) -> Option<[i32; 6]> {
+        use windows_sys::Win32::UI::Input::XboxController::*;
+        let mut s: XINPUT_STATE = unsafe { std::mem::zeroed() };
+        let g = (unsafe { XInputGetState(i, &mut s) } == 0).then_some(s.Gamepad)?;
+        Some([g.wButtons as i32, g.bLeftTrigger as i32, g.bRightTrigger as i32, g.sThumbLX as i32, g.sThumbLY as i32, g.sThumbRY as i32])
     }
     pub fn touch() -> u64 {
         use std::hash::{Hash, Hasher};
@@ -574,10 +589,16 @@ mod imp {
         reg().get(&full(h, path))?.get(name)?.as_str().map(str::to_string)
     }
     pub fn processes(_: bool) -> Vec<Proc> {
-        front().filter(|p| !p.is_empty()).map(|p| (1, p.rsplit('\\').next().unwrap_or(&p).to_string(), Some(p.clone()))).into_iter().collect()
+        front().filter(|p| !p.is_empty()).map(|p| (1, p.rsplit('\\').next().unwrap_or(&p).to_string(), Some(p.clone()), 0)).into_iter().collect()
     }
     pub fn front() -> Option<String> {
         std::fs::read_to_string(env_dir("TEST_FRONT")?).ok().map(|s| s.trim().to_string())
+    }
+    pub fn in_front() -> bool {
+        false
+    }
+    pub fn pad_state(_: u32) -> Option<[i32; 6]> {
+        None
     }
     pub fn touch() -> u64 {
         now() as u64
@@ -611,8 +632,9 @@ mod imp {
     pub fn loose() -> bool {
         false
     }
+    static AUTO: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
     pub fn autostart() -> bool {
-        false
+        AUTO.load(std::sync::atomic::Ordering::SeqCst)
     }
     pub fn own_scheme(_: bool) -> Result<bool> {
         Ok(false)
@@ -629,7 +651,8 @@ mod imp {
     pub fn own_memory() -> u64 {
         0
     }
-    pub fn set_autostart(_: bool) -> Result<()> {
+    pub fn set_autostart(on: bool) -> Result<()> {
+        AUTO.store(on, std::sync::atomic::Ordering::SeqCst);
         Ok(())
     }
     pub fn ask_close(_: &[&str]) {}

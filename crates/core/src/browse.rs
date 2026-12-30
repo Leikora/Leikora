@@ -126,7 +126,7 @@ struct Page {
     total: Option<u64>,
 }
 
-pub fn page(ctx: &Ctx, shop: &str, a: &Value, from: u64) -> Result<Value> {
+pub fn page(ctx: &Ctx, shop: &str, a: &Value, from: u64, aged: bool) -> Result<Value> {
     if !SHOPS.contains(&shop) {
         bail!("Unbekannter Shop")
     }
@@ -138,7 +138,10 @@ pub fn page(ctx: &Ctx, shop: &str, a: &Value, from: u64) -> Result<Value> {
         return Ok(json!({"items": [], "next": null, "note": n}));
     }
     let (cc, _, lo) = ctx.region();
-    let mut v = store::cached(ctx, &format!("br2_{shop}_{cc}_{lo}_{}_{from}", f.key()), 1800, || {
+    let key = format!("br2_{shop}_{cc}_{lo}_{}_{from}", f.key());
+    let old = if aged && ctx.db.cached(&key, 1800).is_none() { ctx.db.cached(&key, 86400) } else { None };
+    let is_old = old.is_some();
+    let load = || {
         let p = match shop {
             "steam" if f.demo => steam_demos(ctx, &f, from),
             "steam" if f.gem => steam_gems(ctx, &f, from),
@@ -152,7 +155,14 @@ pub fn page(ctx: &Ctx, shop: &str, a: &Value, from: u64) -> Result<Value> {
             _ => playstation(ctx, &f, from),
         }?;
         Ok(json!({"items": p.items, "next": p.next, "total": p.total}))
-    })?;
+    };
+    let mut v = match old {
+        Some(v) => v,
+        None => store::cached_for(ctx, &key, 1800, 3 * 86400, load)?,
+    };
+    if is_old {
+        v["aged"] = json!(true)
+    }
     if let Some(l) = v["items"].as_array_mut() {
         for i in l {
             i["p"] = json!(shop)
@@ -248,19 +258,24 @@ fn steam(ctx: &Ctx, f: &F, from: u64) -> Result<Page> {
         return Ok(Page { total: Some(l.len() as u64), items: l, next: None });
     }
     if matches!(f.sort.as_str(), "price" | "cut") {
-        let l: Vec<Result<(Vec<Value>, u64)>> = std::thread::scope(|t| {
-            (0..5)
-                .map(|n| t.spawn(move || steam_query(ctx, f, 10, n * STEAM)))
-                .collect::<Vec<_>>()
-                .into_iter()
-                .map(|h| h.join().unwrap_or_else(|_| bail!("Abbruch")))
-                .collect()
-        });
-        if l.iter().all(|x| x.is_err()) {
-            return Err(l.into_iter().next().unwrap().err().unwrap());
-        }
-        let mut all: Vec<Value> = l.into_iter().flatten().flat_map(|x| x.0).collect();
-        order(&mut all, &f.sort);
+        let key = format!("sorted_{}_{}", ctx.region().0, f.key());
+        let all = store::cached_for(ctx, &key, 1800, 86400, || {
+            let l: Vec<Result<(Vec<Value>, u64)>> = std::thread::scope(|t| {
+                (0..5)
+                    .map(|n| t.spawn(move || steam_query(ctx, f, 10, n * STEAM)))
+                    .collect::<Vec<_>>()
+                    .into_iter()
+                    .map(|h| h.join().unwrap_or_else(|_| bail!("Abbruch")))
+                    .collect()
+            });
+            if l.iter().all(|x| x.is_err()) {
+                return Err(l.into_iter().next().unwrap().err().unwrap());
+            }
+            let mut all: Vec<Value> = l.into_iter().flatten().flat_map(|x| x.0).collect();
+            order(&mut all, &f.sort);
+            Ok(json!(all))
+        })?;
+        let all = all.as_array().cloned().unwrap_or_default();
         let n = all.len() as u64;
         return Ok(Page { items: all.into_iter().skip(from as usize).take(48).collect(), next: (from + 48 < n).then_some(from + 48), total: Some(n) });
     }
@@ -271,7 +286,10 @@ fn steam(ctx: &Ctx, f: &F, from: u64) -> Result<Page> {
     };
     let (mut out, mut at, mut total) = (vec![], from, 0);
     for _ in 0..4 {
-        let (l, n) = steam_query(ctx, f, sort, at)?;
+        let (l, n) = match steam_query(ctx, f, sort, at) {
+            Err(_) if !out.is_empty() => break,
+            x => x?,
+        };
         total = n;
         at += STEAM;
         out.extend(l);

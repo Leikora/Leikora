@@ -1958,5 +1958,11 @@
 "Profile background": "רקע הפרופיל",
 "No picture": "בלי תמונה",
 "Artwork in the background": "איורי משחקים ברקע",
-"The store and wishlist show a different game with every visit. In your profile you pick one from your library yourself.": "החנות ורשימת המשאלות מציגות משחק אחר בכל ביקור. בפרופיל בוחרים משחק מהספרייה שלך."
+"The store and wishlist show a different game with every visit. In your profile you pick one from your library yourself.": "החנות ורשימת המשאלות מציגות משחק אחר בכל ביקור. בפרופיל בוחרים משחק מהספרייה שלך.",
+"The store in the light of the featured game": "החנות באווירת המשחק המוצג",
+"The artwork in the background now always belongs to the large featured game and fades over with it.": "האיור ברקע שייך עכשיו תמיד למשחק שמוצג בגדול ומתחלף יחד איתו במעבר רך.",
+"Taking a short break, goes on by itself": "הפסקה קצרה, ימשיך לבד",
+"Steam is not taking more requests right now. It goes on by itself in a few minutes.": "Steam לא מקבל כרגע בקשות נוספות. זה ימשיך לבד בעוד כמה דקות.",
+"Store search without dropouts": "חיפוש בחנות ללא הפסקות",
+"Search pages you opened are there at once next time and get refreshed in the background. Leikora asks Steam less often and goes on by itself after a break.": "דפי חיפוש שפתחת מופיעים מיד בפעם הבאה ומתעדכנים ברקע. Leikora שולחת פחות בקשות ל-Steam וממשיכה לבד אחרי הפסקה."
 }

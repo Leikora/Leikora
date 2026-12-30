@@ -1985,5 +1985,11 @@
 "Profile background": "Pozadí profilu",
 "No picture": "Bez obrázku",
 "Artwork in the background": "Ilustrace na pozadí",
-"The store and wishlist show a different game with every visit. In your profile you pick one from your library yourself.": "Obchod a seznam přání ukážou při každé návštěvě jinou hru. V profilu si jednu vybereš z knihovny."
+"The store and wishlist show a different game with every visit. In your profile you pick one from your library yourself.": "Obchod a seznam přání ukážou při každé návštěvě jinou hru. V profilu si jednu vybereš z knihovny.",
+"The store in the light of the featured game": "Obchod ve světle vybrané hry",
+"The artwork in the background now always belongs to the large featured game and fades over with it.": "Ilustrace na pozadí teď vždy patří k velké vybrané hře a plynule se prolíná spolu s ní.",
+"Taking a short break, goes on by itself": "Krátká pauza, pokračuje samo",
+"Steam is not taking more requests right now. It goes on by itself in a few minutes.": "Steam teď nepřijímá další dotazy. Za pár minut to bude samo pokračovat.",
+"Store search without dropouts": "Hledání v obchodě bez výpadků",
+"Search pages you opened are there at once next time and get refreshed in the background. Leikora asks Steam less often and goes on by itself after a break.": "Stránky hledání, které jsi otevřel, jsou příště hned k dispozici a aktualizují se na pozadí. Leikora se Steamu ptá méně často a po pauze sama pokračuje."
 }

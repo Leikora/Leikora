@@ -1985,5 +1985,11 @@
 "Profile background": "Tło profilu",
 "No picture": "Bez obrazu",
 "Artwork in the background": "Grafiki w tle",
-"The store and wishlist show a different game with every visit. In your profile you pick one from your library yourself.": "Sklep i lista życzeń przy każdej wizycie pokazują inną grę. W profilu sam wybierasz jedną ze swojej biblioteki."
+"The store and wishlist show a different game with every visit. In your profile you pick one from your library yourself.": "Sklep i lista życzeń przy każdej wizycie pokazują inną grę. W profilu sam wybierasz jedną ze swojej biblioteki.",
+"The store in the light of the featured game": "Sklep w blasku wyróżnionej gry",
+"The artwork in the background now always belongs to the large featured game and fades over with it.": "Grafika w tle zawsze należy teraz do dużej wyróżnionej gry i płynnie zmienia się razem z nią.",
+"Taking a short break, goes on by itself": "Krótka przerwa, wznowi się samo",
+"Steam is not taking more requests right now. It goes on by itself in a few minutes.": "Steam nie przyjmuje teraz kolejnych zapytań. Za kilka minut wszystko wznowi się samo.",
+"Store search without dropouts": "Wyszukiwanie w sklepie bez przerw",
+"Search pages you opened are there at once next time and get refreshed in the background. Leikora asks Steam less often and goes on by itself after a break.": "Otwarte wcześniej strony wyszukiwania pojawiają się następnym razem od razu i odświeżają się w tle. Leikora rzadziej pyta Steam i po przerwie sama wznawia pracę."
 }

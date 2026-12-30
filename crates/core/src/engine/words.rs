@@ -102,6 +102,10 @@ const WORDS: &[(&str, &str)] = &[
     (" kennt dieses Spiel nicht (mehr)", " does not know this game (any more)"),
     (" kennt dieses Spiel nicht", " does not know this game"),
     ("Ungültige Antwort von", "Invalid answer from"),
+    (
+        "Steam nimmt gerade keine weiteren Anfragen an. In ein paar Minuten geht es von selbst weiter.",
+        "Steam is not taking more requests right now. It goes on by itself in a few minutes.",
+    ),
     ("Keine Verbindung", "No connection"),
     ("Die Kaufliste ist zu lang", "The purchase list is too long"),
     ("Die Preisliste ist leer", "The price list is empty"),

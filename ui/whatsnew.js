@@ -1,5 +1,26 @@
 const NEWS_IN = () => [
   [
+    '0.7.4',
+    [
+      [
+        'image',
+        T('Der Store im Licht des großen Spiels', 'The store in the light of the featured game'),
+        T(
+          'Das Artwork im Hintergrund gehört jetzt immer zum groß gezeigten Spiel und blendet mit ihm über.',
+          'The artwork in the background now always belongs to the large featured game and fades over with it.'
+        ),
+      ],
+      [
+        'find',
+        T('Suche im Store ohne Aussetzer', 'Store search without dropouts'),
+        T(
+          'Geöffnete Suchseiten sind beim nächsten Mal sofort da und werden im Hintergrund aufgefrischt. Leikora fragt Steam seltener und macht nach einer Pause von selbst weiter.',
+          'Search pages you opened are there at once next time and get refreshed in the background. Leikora asks Steam less often and goes on by itself after a break.'
+        ),
+      ],
+    ],
+  ],
+  [
     '0.7.3',
     [
       [

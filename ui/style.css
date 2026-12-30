@@ -1295,8 +1295,10 @@ dialog:has(.report) { width: min(860px,92vw); max-width: none; }
 .stagey { position: relative; isolation: isolate; }
 .art.behind { inset: 0 0 auto; height: min(74vh,720px); }
 .scene { height: min(86vh,860px); pointer-events: none; }
-.scene.still :is(img,:where(.fine)) { animation: none; }
-.scene :is(img,:where(.fine)) { opacity: calc(var(--glow,.5)*1.24); }
+.scene .lay { position: absolute; inset: 0; animation: auf 1.2s ease-in-out; }
+.scene .lay.out { opacity: 0; transition: opacity 1.2s ease-in-out; }
+.scene .lay.still,.scene .lay :is(img,:where(.fine)),.scene.still :is(img,:where(.fine)) { animation: none; }
+.scene :is(img,:where(.fine)),.scene :is(img,:where(.fine)).low { opacity: calc(var(--glow,.5)*1.24); }
 .page.lit { padding-top: min(46vh,430px); }
 @media (max-height: 700px) { .page.lit { padding-top: calc(var(--top) + 90px); } }
 .keyprice { width: 130px; }

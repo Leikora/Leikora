@@ -1931,5 +1931,11 @@
 "Profile background": "Sfondo del profilo",
 "No picture": "Nessuna immagine",
 "Artwork in the background": "Illustrazioni sullo sfondo",
-"The store and wishlist show a different game with every visit. In your profile you pick one from your library yourself.": "Negozio e lista dei desideri mostrano un gioco diverso a ogni visita. Nel profilo ne scegli tu uno dalla tua libreria."
+"The store and wishlist show a different game with every visit. In your profile you pick one from your library yourself.": "Negozio e lista dei desideri mostrano un gioco diverso a ogni visita. Nel profilo ne scegli tu uno dalla tua libreria.",
+"The store in the light of the featured game": "Il negozio nella luce del gioco in evidenza",
+"The artwork in the background now always belongs to the large featured game and fades over with it.": "L’illustrazione sullo sfondo ora è sempre quella del gioco in grande evidenza e cambia con lui in dissolvenza.",
+"Taking a short break, goes on by itself": "Breve pausa, poi riprende da solo",
+"Steam is not taking more requests right now. It goes on by itself in a few minutes.": "Steam non accetta altre richieste al momento. Tra qualche minuto riprenderà da solo.",
+"Store search without dropouts": "Ricerca nel negozio senza interruzioni",
+"Search pages you opened are there at once next time and get refreshed in the background. Leikora asks Steam less often and goes on by itself after a break.": "Le pagine di ricerca già aperte compaiono subito la volta dopo e si aggiornano in background. Leikora interroga Steam meno spesso e riprende da sola dopo una pausa."
 }

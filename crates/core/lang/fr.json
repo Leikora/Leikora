@@ -1931,5 +1931,11 @@
 "Profile background": "Arrière-plan du profil",
 "No picture": "Aucune image",
 "Artwork in the background": "Illustrations en arrière-plan",
-"The store and wishlist show a different game with every visit. In your profile you pick one from your library yourself.": "La boutique et la liste de souhaits montrent un autre jeu à chaque visite. Dans ton profil, tu en choisis un toi-même dans ta bibliothèque."
+"The store and wishlist show a different game with every visit. In your profile you pick one from your library yourself.": "La boutique et la liste de souhaits montrent un autre jeu à chaque visite. Dans ton profil, tu en choisis un toi-même dans ta bibliothèque.",
+"The store in the light of the featured game": "La boutique aux couleurs du jeu en vedette",
+"The artwork in the background now always belongs to the large featured game and fades over with it.": "L’illustration en arrière-plan est désormais toujours celle du grand jeu en vedette et change en fondu avec lui.",
+"Taking a short break, goes on by itself": "Courte pause, reprise automatique",
+"Steam is not taking more requests right now. It goes on by itself in a few minutes.": "Steam n'accepte plus de requêtes pour le moment. La reprise se fera d'elle-même dans quelques minutes.",
+"Store search without dropouts": "Recherche en boutique sans coupure",
+"Search pages you opened are there at once next time and get refreshed in the background. Leikora asks Steam less often and goes on by itself after a break.": "Les pages de recherche déjà ouvertes s'affichent aussitôt la fois suivante et s'actualisent en arrière-plan. Leikora interroge moins souvent Steam et reprend d'elle-même après une pause."
 }

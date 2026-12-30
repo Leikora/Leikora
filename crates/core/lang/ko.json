@@ -1904,5 +1904,11 @@
 "Profile background": "프로필 배경",
 "No picture": "이미지 없음",
 "Artwork in the background": "배경에 아트워크",
-"The store and wishlist show a different game with every visit. In your profile you pick one from your library yourself.": "상점과 위시리스트는 열 때마다 다른 게임을 보여 줍니다. 프로필에서는 라이브러리에서 직접 고를 수 있습니다."
+"The store and wishlist show a different game with every visit. In your profile you pick one from your library yourself.": "상점과 위시리스트는 열 때마다 다른 게임을 보여 줍니다. 프로필에서는 라이브러리에서 직접 고를 수 있습니다.",
+"The store in the light of the featured game": "추천 게임에 맞춰 바뀌는 상점",
+"The artwork in the background now always belongs to the large featured game and fades over with it.": "배경 아트워크가 이제 항상 크게 표시된 게임의 것이며, 게임과 함께 부드럽게 바뀝니다.",
+"Taking a short break, goes on by itself": "잠시 쉬는 중, 자동으로 계속됩니다",
+"Steam is not taking more requests right now. It goes on by itself in a few minutes.": "지금은 Steam이 더 이상 요청을 받지 않습니다. 몇 분 후 자동으로 계속됩니다.",
+"Store search without dropouts": "끊김 없는 상점 검색",
+"Search pages you opened are there at once next time and get refreshed in the background. Leikora asks Steam less often and goes on by itself after a break.": "한 번 연 검색 페이지는 다음에 바로 표시되고 백그라운드에서 새로 고쳐집니다. Leikora는 Steam에 덜 자주 요청하며 멈춘 뒤에는 자동으로 계속합니다."
 }

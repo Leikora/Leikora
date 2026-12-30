@@ -43,7 +43,7 @@ fn shop(ctx: &Ctx, m: &str, a: &Value) -> Option<Value> {
     let text = |k: &str| a[k].as_str().unwrap_or("").to_string();
     let v = match m {
         "store_home" => store::home(ctx),
-        "browse" => browse::page(ctx, &text("shop"), &a["filter"], a["from"].as_u64().unwrap_or(0)),
+        "browse" => browse::page(ctx, &text("shop"), &a["filter"], a["from"].as_u64().unwrap_or(0), false),
         "store_pool" => store::pool(ctx, &text("shop")),
         "gems" => browse::gems(ctx).map(|g| json!(g)),
         "freebies" => profile::freebies(ctx, false),

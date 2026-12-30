@@ -1931,5 +1931,11 @@
 "Profile background": "Profil arka planı",
 "No picture": "Resim yok",
 "Artwork in the background": "Arka planda oyun görselleri",
-"The store and wishlist show a different game with every visit. In your profile you pick one from your library yourself.": "Mağaza ve istek listesi her ziyarette başka bir oyun gösterir. Profilinde kütüphanenden birini kendin seçersin."
+"The store and wishlist show a different game with every visit. In your profile you pick one from your library yourself.": "Mağaza ve istek listesi her ziyarette başka bir oyun gösterir. Profilinde kütüphanenden birini kendin seçersin.",
+"The store in the light of the featured game": "Mağaza öne çıkan oyunun ışığında",
+"The artwork in the background now always belongs to the large featured game and fades over with it.": "Arka plandaki görsel artık her zaman büyük gösterilen oyuna ait ve onunla birlikte yumuşakça değişiyor.",
+"Taking a short break, goes on by itself": "Kısa bir ara, kendiliğinden sürecek",
+"Steam is not taking more requests right now. It goes on by itself in a few minutes.": "Steam şu anda başka istek kabul etmiyor. Birkaç dakika içinde kendiliğinden sürecek.",
+"Store search without dropouts": "Mağazada kesintisiz arama",
+"Search pages you opened are there at once next time and get refreshed in the background. Leikora asks Steam less often and goes on by itself after a break.": "Açtığın arama sayfaları bir dahaki sefere hemen görünür ve arka planda yenilenir. Leikora Steam'e daha seyrek istek gönderir ve aradan sonra kendiliğinden sürdürür."
 }

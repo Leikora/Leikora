@@ -1619,3 +1619,62 @@ fn leerlauf_und_plattformzeit() {
     assert_eq!(e.call("alarm", json!({})).unwrap()["snooze"], now + 600);
     assert!(e.call("alarm", json!({"off": true})).unwrap().is_null(), "Ausschalten beendet auch die Verlängerung");
 }
+
+#[test]
+fn steam_macht_pause() {
+    use std::sync::atomic::Ordering::SeqCst;
+    let _allein = mock::alone();
+    let d = folder("leikora-pause");
+    let (e, _host) = mock::engine(&d);
+    let page = |f: Value, aged: bool| e.call("browse", json!({"shop": "steam", "filter": f, "aged": aged}));
+    let asked = || mock::ASKED.swap(0, SeqCst);
+    let first = page(json!({"sort": "pop"}), true).unwrap();
+    page(json!({"sort": "price"}), true).unwrap();
+    asked();
+    e.call("browse", json!({"shop": "steam", "filter": {"sort": "price"}, "from": 48})).unwrap();
+    assert_eq!(asked(), 0, "die sortierte Liste gilt für alle Seiten");
+
+    e.ctx.db.age_cache(3600);
+    let old = page(json!({"sort": "pop"}), true).unwrap();
+    assert!(old["aged"] == true && old["items"] == first["items"] && asked() == 0, "Gemerktes sofort, ohne Anfrage");
+    assert!(page(json!({"sort": "pop"}), false).unwrap()["aged"].is_null() && asked() > 0);
+    assert!(page(json!({"sort": "pop"}), true).unwrap()["aged"].is_null());
+
+    mock::JAM.store(true, SeqCst);
+    e.ctx.db.age_cache(3600);
+    let x = page(json!({"sort": "new"}), true);
+    let n = asked();
+    let y = page(json!({"sort": "rating"}), true);
+    let kept = page(json!({"sort": "pop"}), false);
+    let (m, pause) = (asked(), e.call("pause", json!({})).unwrap().as_u64().unwrap());
+    mock::JAM.store(false, SeqCst);
+    let (x, y) = (x.unwrap_err().to_string(), y.unwrap_err().to_string());
+    assert!(x.contains("keine weiteren Anfragen") && x == y, "{x} / {y}");
+    assert_eq!((n, m), (1, 0), "nach der Absage fragt Leikora nicht weiter");
+    assert_eq!(kept.unwrap()["items"], first["items"], "Gemerktes hilft über die Pause");
+    assert!((50..=60).contains(&pause), "{pause}");
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+#[test]
+fn autostart_bleibt_nach_neuinstallation() {
+    let _allein = mock::alone();
+    let d = folder("leikora-autostart");
+    let (e, _host) = mock::engine(&d);
+    let set = |on: bool| e.call("autostart", json!({"on": on})).unwrap();
+    let after_setup = || {
+        leikora_core::sys::set_autostart(false).unwrap();
+        e.keep_autostart();
+        e.call("autostart", json!({})).unwrap()
+    };
+    assert_eq!(after_setup(), json!(false), "ungefragt schaltet sich nichts ein");
+    set(true);
+    assert_eq!(after_setup(), json!(true), "der Installer hat den Eintrag gelöscht");
+    set(false);
+    assert_eq!(after_setup(), json!(false), "aus bleibt aus");
+    leikora_core::sys::set_autostart(true).unwrap();
+    e.keep_autostart();
+    assert_eq!(after_setup(), json!(true), "ein Eintrag von früher wird übernommen");
+    set(false);
+    let _ = std::fs::remove_dir_all(&d);
+}

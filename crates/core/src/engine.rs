@@ -130,6 +130,13 @@ impl Engine {
     pub fn setting(&self, k: &str) -> Value {
         self.settings()[k].clone()
     }
+    pub fn keep_autostart(&self) {
+        if sys::autostart() {
+            let _ = self.ctx.db.set_kv("autostart", &true);
+        } else if self.ctx.db.kv("autostart") == Some(true) {
+            let _ = sys::set_autostart(true);
+        }
+    }
     pub fn playing(&self) -> bool {
         !self.running.lock().unwrap().is_empty()
     }
@@ -339,7 +346,8 @@ impl Engine {
                 shows::watch(&self.ctx, &arg(&a, "id")?, a["on"] == true)?;
                 Value::Null
             }
-            "browse" => browse::page(&self.ctx, &arg(&a, "shop")?, &a["filter"], a["from"].as_u64().unwrap_or(0).min(200_000))?,
+            "browse" => browse::page(&self.ctx, &arg(&a, "shop")?, &a["filter"], a["from"].as_u64().unwrap_or(0).min(200_000), a["aged"] == true)?,
+            "pause" => json!(self.ctx.http.pause()),
             "logo" => gamesdb::find(&self.ctx, &arg(&a, "title")?)?.map(|g| g["logo"].clone()).unwrap_or_default(),
             "hero" => store::hero(&self.ctx, &a.s("/steam"), &a.s("/title"))?,
             "store_detail" => store::detail(&self.ctx, &a)?,
@@ -430,6 +438,7 @@ impl Engine {
             "autostart" => {
                 if let Some(on) = a["on"].as_bool() {
                     sys::set_autostart(on)?;
+                    db.set_kv("autostart", &on)?
                 }
                 json!(sys::autostart())
             }
@@ -961,7 +970,19 @@ impl Engine {
         }
         let started = sys::started();
         for e in &mut new {
-            let run = e.install_dir.as_ref().and_then(|d| started.iter().filter(|s| sys::under(&s.0, d) && !sys::helper(&s.0)).map(|s| s.1).max());
+            let run = e.install_dir.as_ref().and_then(|d| {
+                started
+                    .iter()
+                    .filter(|s| {
+                        if id == "manual" {
+                            e.exe.as_ref().is_some_and(|x| x.eq_ignore_ascii_case(&s.0))
+                        } else {
+                            sys::under(&s.0, d) && !sys::helper(&s.0)
+                        }
+                    })
+                    .map(|s| s.1)
+                    .max()
+            });
             let before = old.iter().find(|o| o.id == e.id).and_then(|o| o.last_played);
             e.last_played = [e.last_played, run, before].into_iter().flatten().filter(|t| *t > 0 && *t <= sys::now() + 86400).max()
         }

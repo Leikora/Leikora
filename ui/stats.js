@@ -122,12 +122,14 @@ function pStats(box, d) {
         )
       );
   drawRank();
-  const old = d.played.filter(g => g.facts?.y).sort((a, b) => a.facts.y - b.facts.y)[0],
+  const nearly = AUTO().near[1],
+    old = d.played.filter(g => g.facts?.y).sort((a, b) => a.facts.y - b.facts.y)[0],
     gone = d.played.filter(g => g.last && g.minutes > 1200).sort((a, b) => a.last - b.last)[0],
     ln = d.longest && d.by.get(d.longest.k),
-    near = d.l.filter(g => AUTO().near?.[1](g) && left(g) > 0).sort((a, b) => left(a) - left(b))[0],
+    near = d.l.filter(g => nearly(g) && left(g) > 0).sort((a, b) => left(a) - left(b))[0],
     fav = d.l.filter(g => g.rating === 5).sort((a, b) => b.minutes - a.minutes)[0],
-    many = [...d.l].sort((a, b) => b.entries.length - a.entries.length)[0];
+    bought_ = g => g.entries.filter(e => !e.extra?.pass).length,
+    many = [...d.l].sort((a, b) => bought_(b) - bought_(a))[0];
   add(
     T('Am meisten gespielt', 'Most played'),
     d.top[0],
@@ -148,8 +150,7 @@ function pStats(box, d) {
   add(T('Am längsten bei dir', 'Yours the longest'), d.elder, d.elder && T(`Seit ${day(d.elder.since)}`, X`Since ${day(d.elder.since)}`));
   add(T('Dein erstes Spiel', 'Your first game'), d.debut, d.debut && T(`Zuerst gespielt ${day(d.debut.first)}`, X`First played ${day(d.debut.first)}`));
   add(T('Dein Liebling', 'Your favourite'), fav, fav && T('5 Sterne von dir', '5 stars from you'));
-  if (many?.entries.length > 1)
-    add(T('Am häufigsten gekauft', 'Owned most often'), many, T(`${many.entries.length} Versionen`, X`${many.entries.length} copies`));
+  if (many && bought_(many) > 1) add(T('Am häufigsten gekauft', 'Owned most often'), many, T(`${bought_(many)} Versionen`, X`${bought_(many)} copies`));
   box.append(
     ...[
       h(

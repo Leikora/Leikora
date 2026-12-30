@@ -70,7 +70,7 @@ const joined = l => {
 };
 const pickHit = d =>
   Object.fromEntries(
-    ['title', 'steam', 'gog', 'gog_url', 'demo_url', 'epic', 'epic_ns', 'ms', 'image', 'short', 'also', 'links']
+    ['title', 'steam', 'gog', 'gog_url', 'demo_url', 'epic', 'epic_ns', 'ms', 'image', 'short', 'also', 'also_at', 'links']
       .filter(k => (k === 'also' ? d.on || d.also : d[k]))
       .map(k => [k, k === 'also' ? d.also || d.on.filter(o => !['steam', 'gog', 'epic'].includes(o.p)) : d[k]])
   );
@@ -78,24 +78,31 @@ const ownLine = t => {
   const g = owned(t);
   return g
     ? h('span.own', {}, T('In deiner Bibliothek', 'In your library'))
-    : passOf(t).length
-      ? h(
-          'span.own',
-          {},
-          hasPass(t).length ? T('In deinem Abo: ', 'In your subscription: ') + hasPass(t).join(', ') : T('Im ', 'On ') + passOf(t).join(T(' und ', ' and '))
-        )
-      : null;
+    : famLine(t) ||
+        (passOf(t).length
+          ? h(
+              'span.own',
+              {},
+              hasPass(t).length ? T('In deinem Abo: ', 'In your subscription: ') + hasPass(t).join(', ') : T('Im ', 'On ') + passOf(t).join(T(' und ', ' and '))
+            )
+          : null);
 };
 const ph = () => h('div.ph');
 const imgs = i => [i.image, i.steam && steamImg(i.steam)];
-const tile = i =>
-  h(
-    'button.tile',
-    { onclick: () => go('detail', pickHit(i)) },
-    pic(imgs(i), ph),
-    shopDots(i),
-    h('div.b', {}, h('b', {}, i.title), ownLine(i.title), i.gem ? gemLine(i) : '', i.demo ? demoLine(i) : h('span.price', {}, price(i)))
-  );
+const tileText = i => h('div.b', {}, h('b', {}, i.title), ownLine(i.title), i.gem ? gemLine(i) : '', i.demo ? demoLine(i) : h('span.price', {}, price(i)));
+const tile = i => {
+  const e = h('button.tile', { onclick: () => go('detail', pickHit(e.item)) }, pic(imgs(i), ph), shopDots(i), tileText(i));
+  e.item = i;
+  return e;
+};
+const tileSig = i => JSON.stringify([i.price, i.regular, i.cut, i.currency, i.rating, i.on?.map(o => o.p)]);
+const retile = (e, i) => {
+  const changed = tileSig(e.item) !== tileSig(i);
+  e.item = i;
+  if (!changed) return;
+  e.querySelector('.b').replaceWith(tileText(i));
+  e.querySelector('.dots')?.replaceWith(shopDots(i) || '');
+};
 const gemLine = i => h('small.muted', {}, T(`${i.rating} % von ${num(i.votes)} Bewertungen`, X`${i.rating}% of ${num(i.votes)} reviews`));
 let gemOf = 0;
 const gemTiers = () => {
@@ -185,19 +192,27 @@ const shopCard = id => {
       h('span', {}, h('b', {}, SHORT[id] || P(id).name), sub, best)
     );
   e.dataset.shop = id;
-  api('browse', { shop: id, filter: { sale: true, sort: 'pop' } })
-    .then(r => {
-      sub.textContent =
-        r.note || !r.items.length
-          ? T('Gerade keine Angebote', 'No deals right now')
-          : r.total
-            ? N(r.total, 'Angebot', 'Angebote', 'deal', 'deals')
-            : T('Angebote ansehen', 'View deals');
-      const top = Math.max(0, ...r.items.map(i => i.cut || 0));
-      best.hidden = !top;
-      best.textContent = T(`bis −${top} %`, X`up to −${top}%`);
-    })
-    .catch(() => (sub.textContent = troubled(id) ? T('Störung beim Anbieter', 'Trouble at the provider') : T('Antwortet gerade nicht', 'Not responding')));
+  e.fill = r => {
+    e.full = true;
+    sub.textContent =
+      r.note || !r.items.length
+        ? T('Gerade keine Angebote', 'No deals right now')
+        : r.total
+          ? N(r.total, 'Angebot', 'Angebote', 'deal', 'deals')
+          : T('Angebote ansehen', 'View deals');
+    const top = Math.max(0, ...r.items.map(i => i.cut || 0));
+    best.hidden = !top;
+    best.textContent = T(`bis −${top} %`, X`up to −${top}%`);
+  };
+  e.fail = () => {
+    checkNet();
+    if (e.full) return;
+    sub.textContent = offline()
+      ? T('Offline', 'Offline')
+      : troubled(id)
+        ? T('Störung beim Anbieter', 'Trouble at the provider')
+        : T('Antwortet gerade nicht', 'Not responding');
+  };
   return e;
 };
 
@@ -261,7 +276,7 @@ const ALIAS = {
   funny: 4136,
 };
 
-function rankFor(w, l, keep) {
+function rankFor(w, l) {
   const byName = (S.tagIds ||= new Map(Object.entries(S.tags).map(([id, n]) => [n.toLowerCase(), +id])));
   const tags = i => (i.t?.length ? i.t : [...new Set((i.tn || []).map(([n, s]) => ALIAS[s] || byName.get(String(n).toLowerCase())).filter(Boolean))]),
     L = l.map(i => ({ i, t: tags(i) })),
@@ -280,7 +295,7 @@ function rankFor(w, l, keep) {
         .map(x => S.tags[x[0]]),
     };
   });
-  return out.sort((a, b) => b.fit - a.fit).map(x => (keep ? { ...x, fits: [] } : x));
+  return out.sort((a, b) => b.fit - a.fit);
 }
 
 function detail(main, hit) {
@@ -340,7 +355,7 @@ function detail(main, hit) {
             {},
             pic([d.image, hit.image], () => '', { className: 'boxart' }),
             d.short ? h('p', {}, decode(d.short)) : '',
-            gameFacts(d),
+            withCrowd(gameFacts(d), d.steam || hit.steam),
             h(
               'div.tags',
               { style: { 'margin-bottom': '14px' } },
@@ -369,21 +384,37 @@ function detail(main, hit) {
                 'div',
                 {},
                 T('Vorhanden auf: ', 'Owned on: ') +
-                  [...new Set(g.entries.map(e => (isDisc(e) ? `${P('disc').name} (${e.devices?.[0] || ''})` : P(e.platform).name)))].join(', ') +
+                  [
+                    ...new Set(
+                      g.entries.filter(e => !e.extra?.pass).map(e => (isDisc(e) ? `${P('disc').name} (${e.devices?.[0] || ''})` : P(e.platform).name))
+                    ),
+                  ].join(', ') +
                   '. ',
                 h('button.link', { onclick: () => go('game', g.key) }, T('In der Bibliothek zeigen', 'Show in library'))
               )
             )
-          : passOf(d.title).length
+          : lentOf(d.title)
             ? h(
                 'div.note',
                 {},
-                h('b', {}, T('Enthalten in ', 'Included with ') + passOf(d.title).join(T(' und ', ' and '))),
-                hasPass(d.title).length
-                  ? h('div', {}, T('Das Abo hast du schon. Du kannst ohne Kauf spielen.', 'You already have it. You can play without buying.'))
-                  : ''
+                h('b', {}, T('In deiner Steam-Familie', 'In your Steam family')),
+                h(
+                  'div',
+                  {},
+                  T('Du kannst es ohne Kauf spielen, solange eine Kopie frei ist. ', 'You can play without buying while a copy is free. '),
+                  h('button.link', { onclick: () => go('game', lentOf(d.title).key) }, T('In der Bibliothek zeigen', 'Show in library'))
+                )
               )
-            : '',
+            : passOf(d.title).length
+              ? h(
+                  'div.note',
+                  {},
+                  h('b', {}, T('Enthalten in ', 'Included with ') + passOf(d.title).join(T(' und ', ' and '))),
+                  hasPass(d.title).length
+                    ? h('div', {}, T('Das Abo hast du schon. Du kannst ohne Kauf spielen.', 'You already have it. You can play without buying.'))
+                    : ''
+                )
+              : '',
         radarNote(d.steam || hit.steam, hit.demo_url),
         offers,
         h(
@@ -429,9 +460,12 @@ function detail(main, hit) {
           )
         );
       page.append(seriesSection(d.title, d.steam), similarSection(d.title, d.steam, true));
-      return api('prices', full).then(p => showOffers(offers, p, d));
+      return api('prices', full)
+        .then(p => showOffers(offers, p, d))
+        .catch(e => offers.replaceChildren(h('header', {}, h('h2', {}, T('Preisvergleich', 'Compare prices'))), h('p.err', {}, String(e))));
     })
     .catch(e => {
+      checkNet();
       page.classList.remove('lit');
       page.querySelector(':scope > p.muted')?.remove();
       page.append(h('p.err', {}, String(e)));
@@ -763,6 +797,10 @@ function store(main, _, top) {
     pager = h('div.pager');
   let feat = [],
     n = 0;
+  const { quiet, swap } = steady(sc),
+    cards = Object.fromEntries(shops.map(id => [id, shopCard(id)]));
+  let soft = false,
+    staged = false;
   const here = hist[pos],
     up = new Set(),
     rows = [],
@@ -797,6 +835,8 @@ function store(main, _, top) {
     front.replaceChildren(...[box, feat.length > 1 && pager].filter(Boolean));
     show(0);
     rows.forEach(r => r.again());
+    if (!staged) scene(sc, 'store', feat);
+    staged = true;
   };
   const pickFeat = v => {
     if (here.feat) return setFeat(here.feat);
@@ -844,7 +884,8 @@ function store(main, _, top) {
       put: (l, max) => {
         now_ = [l, max];
         const free = l.filter(i => !up.has(norm(i.title)));
-        sec.hidden = !l.length;
+        if (soft) return swap(sec, tiles, free.slice(0, max));
+        sec.hidden = !free.length;
         tiles.replaceChildren(...free.slice(0, max).map(tile));
       },
       again: () => now_ && r.put(...now_),
@@ -884,12 +925,11 @@ function store(main, _, top) {
         const p = worth(i.price, i.currency) ?? i.price;
         return gemOf ? p > lo && p <= hi : true;
       });
-    gems.put(gemsToday(l), 12);
-    gems.sec.hidden = !gemList.length;
-    if (!l.length && gemList.length)
-      gems.clear(
-        h('p.muted', {}, T('In dieser Preisklasse gibt es gerade keinen Geheimtipp für dich.', 'There is no hidden gem for you in this price range right now.'))
-      );
+    if (l.length || !gemList.length) return gems.put(gemsToday(l), 12);
+    gems.sec.hidden = false;
+    gems.clear(
+      h('p.muted', {}, T('In dieser Preisklasse gibt es gerade keinen Geheimtipp für dich.', 'There is no hidden gem for you in this price range right now.'))
+    );
   };
   const cal = h('section'),
     gifts = h('section'),
@@ -925,7 +965,7 @@ function store(main, _, top) {
       )
     ),
     jumps,
-    shops.length ? h('nav.shopcards', { 'aria-label': T('Angebote nach Shop', 'Deals by shop') }, shops.map(shopCard)) : '',
+    shops.length ? h('nav.shopcards', { 'aria-label': T('Angebote nach Shop', 'Deals by shop') }, Object.values(cards)) : '',
     hint || '',
     front,
     wait,
@@ -950,50 +990,36 @@ function store(main, _, top) {
     [T('Beliebt', 'Popular'), topRow.sec],
     [T('Neu', 'New'), fresh.sec],
   ]);
-  if (shown('steam'))
-    api('gems')
-      .then(l => {
-        gemList = free(l).map(i => ({ ...i, p: 'steam', gem: true }));
-        gems.note.textContent = T('selten gekauft, fast nur gelobt', 'rarely bought, almost only praised');
-        gemPick.replaceChildren(
-          segment(
-            gemTiers().map(t => t.slice(0, 2)),
-            gemOf,
-            v => {
-              gemOf = v;
-              drawGems();
-            }
-          )
-        );
-        drawGems();
-      })
-      .catch(() => {});
-  const home = api('store_home'),
-    free = l => (l || []).filter(i => !mine(i)),
-    rowOf = async id => {
-      const d = await home.catch(() => null);
-      return shown('steam') ? free(d?.rows.find(r => r.id === id)?.items).map(i => ({ ...i, p: 'steam' })) : [];
+  const free = l => (l || []).filter(i => !mine(i)),
+    byHand = f => {
+      const was = soft;
+      soft = false;
+      f();
+      soft = was;
     };
-  const pageOf = (shop, filter) =>
-    api('browse', { shop, filter }).then(
-      r => free(r.items),
-      () => []
-    );
-  const gift = async fresh => {
-    const l = await api('freebies', { fresh }).catch(() => []),
-      e = giftRow(l.filter(g => !g.platform || shown(g.platform)));
-    gifts.replaceChildren(...(e ? [e] : []));
+  const drawn = {};
+  const block = (id, box, v, draw) => {
+    const sig = JSON.stringify(v);
+    if (drawn[id] === sig) return;
+    const f = () => {
+      drawn[id] = sig;
+      draw(v);
+    };
+    soft ? quiet(box, f) : f();
   };
-  gift();
-  S.gift = gift;
+  const gift = l =>
+    block(
+      'gifts',
+      gifts,
+      (l || []).filter(g => (!g.platform || shown(g.platform)) && !(g.ends < now())),
+      v => gifts.replaceChildren(...[giftRow(v)].filter(Boolean))
+    );
+  S.gift = () => api('freebies').then(gift, () => {});
   stop.push(() => (S.gift = null));
-  api('calendar')
-    .then(l => calendar(cal, l))
-    .catch(() => {});
   const got = {};
-  let left = shops.length;
   let mixed = [],
-    turn = 0;
+    turn = 0,
+    left = shops.length;
   const putDeals = v => {
     deals.note.textContent = you && v[0]?.fits?.length ? T('nach deinem Geschmack', 'picked for you') : '';
     deals.put(v, 20);
@@ -1001,21 +1027,16 @@ function store(main, _, top) {
   async function dealsFrom(id) {
     const me = ++turn;
     dealsOf = id;
-    if (!id && left) return putDeals(mixed);
+    if (!id) return byHand(() => putDeals(mixed));
     deals.sec.hidden = false;
     deals.note.textContent = '';
     deals.clear(h('p.loading', { role: 'status' }, T('Lade Angebote neu …', 'Reloading deals …')));
-    if (!id) {
-      await Promise.all(shops.map(poolOf));
-      if (me === turn) mix(true);
-      return;
-    }
     const run = catalogRun(dealsFilter());
     for (let i = 0; i < 4 && !run.end && run.list.filter(x => !up.has(norm(x.title))).length < 20; i++) {
       await run.next(40);
       if (me !== turn) return;
     }
-    if (run.list.length) return putDeals(you ? [...run.list].sort((a, b) => (b.fits?.length || 0) - (a.fits?.length || 0)) : run.list);
+    if (run.list.length) return byHand(() => putDeals(you ? [...run.list].sort((a, b) => (b.fits?.length || 0) - (a.fits?.length || 0)) : run.list));
     deals.clear(
       h(
         'p.muted',
@@ -1026,43 +1047,118 @@ function store(main, _, top) {
       )
     );
   }
-  const demoRun = catalogRun({ ...B0, demo: true, sort: 'new', shops: ['steam', 'gog'].filter(s => shops.includes(s)) });
-  demoRun.next(160).then(({ list }) => {
-    if (!list.length || !sc.isConnected) return;
-    const l = you ? spread(rankFor(you, list)) : list;
-    demos.note.textContent = you && l[0].fits?.length ? T('nach deinem Geschmack', 'picked for you') : '';
-    demos.put(l, 20);
-  });
-  const poolOf = s =>
-    api('store_pool', { shop: s })
-      .catch(() => pageOf(s, { sale: true }))
-      .then(l => {
-        got[s] = free(l).map(i => ({ ...i, p: s }));
-      });
+  const renew = v => {
+    const by = new Map(v.map(i => [norm(i.title), i])),
+      fresh_ = i => by.get(norm(i.title));
+    feat = here.feat = feat.map(i => fresh_(i) || i);
+    if (feat.length && feat.every(fresh_)) return;
+    quiet(front, () => {
+      here.feat = null;
+      pickFeat(v);
+    });
+  };
   const mix = done => {
-    const ls = shops.map(s => got[s] || []),
-      l = joined(weave(ls)).filter(i => !mine(i)),
+    const l = joined(weave(shops.map(s => got[s] || []))).filter(i => !mine(i)),
       v = you ? spread(rankFor(you, l)) : l;
     if (!v.length && !done) return;
     if (!dealsOf) putDeals(v);
     mixed = v;
+    if (done && !v.length) light();
+    if (soft) return v.length && renew(v);
     if (!feat.length && v.length && (done || here.feat || performance.now() - began > 2500)) pickFeat(v);
   };
   let soon;
-  const later_ = () => {
-    clearTimeout(soon);
-    soon = setTimeout(() => mix(false), 400);
-  };
   stop.push(() => clearTimeout(soon));
-  for (const s of shops)
-    poolOf(s).finally(() => {
-      left--;
-      if (left) later_();
-      else {
+  const rowsOf = d => {
+    const tops = Promise.all([d.home.catch(() => null), ...Object.values(d.top).map(p => p.catch(() => []))]),
+      news = Promise.all([d.home.catch(() => null), ...Object.values(d.fresh).map(p => p.catch(() => []))]),
+      put = (r, id, [home, ...ls]) => {
+        const l = joined(weave([free(home?.rows.find(x => x.id === id)?.items).map(i => ({ ...i, p: 'steam' })), ...ls.map(free)]));
+        if (l.length || !soft) r.put(l, 12);
+      };
+    return [tops.then(l => put(topRow, 'top', l)), news.then(l => put(fresh, 'new', l))];
+  };
+  const fill = d => {
+    const gone = () => !sc.isConnected;
+    const jobs = [
+      ...shops.map(s =>
+        d.cards[s].then(
+          r => r && !gone() && (cards[s].full ? quiet(cards[s], () => cards[s].fill(r)) : cards[s].fill(r)),
+          () => gone() || cards[s].fail()
+        )
+      ),
+      d.gems.then(l => {
+        if (!l?.length || gone()) return;
+        gemList = free(l).map(i => ({ ...i, p: 'steam', gem: true }));
+        gems.note.textContent = T('selten gekauft, fast nur gelobt', 'rarely bought, almost only praised');
+        if (!gemPick.firstChild)
+          gemPick.replaceChildren(
+            segment(
+              gemTiers().map(t => t.slice(0, 2)),
+              gemOf,
+              v => {
+                gemOf = v;
+                byHand(drawGems);
+              }
+            )
+          );
+        drawGems();
+      }),
+      d.gifts.then(l => l && !gone() && gift(l)),
+      d.calendar.then(l => l && !gone() && block('cal', cal, l, v => calendar(cal, v))),
+      d.demos.then(({ list }) => {
+        if (!list.length || gone()) return;
+        const l = you ? spread(rankFor(you, list)) : list;
+        demos.note.textContent = you && l[0].fits?.length ? T('nach deinem Geschmack', 'picked for you') : '';
+        demos.put(l, 20);
+      }),
+      ...rowsOf(d),
+    ];
+    const pools = shops.map(s =>
+      d.pools[s].then(
+        l => {
+          if (l?.length || !got[s]) got[s] = free(l).map(i => ({ ...i, p: s }));
+        },
+        () => {}
+      )
+    );
+    return { pools, done: Promise.allSettled([...jobs, ...pools]) };
+  };
+  const refresh = async () => {
+    if (frontRest() || offline()) return;
+    const { pools } = fill(frontNew());
+    await Promise.all(pools);
+    if (sc.isConnected) mix(true);
+  };
+  const again_ = setInterval(refresh, 300000);
+  stop.push(() => clearInterval(again_));
+  (async () => {
+    if (!shops.length) return;
+    wait.hidden = true;
+    const old = fill(frontData(older));
+    await Promise.all(old.pools);
+    const warm = sc.isConnected && Object.values(got).some(l => l.length);
+    if (warm) {
+      wait.remove();
+      left = 0;
+      mix(true);
+    }
+    await old.done;
+    if (!sc.isConnected) return;
+    if (warm) {
+      soft = true;
+      return refresh();
+    }
+    wait.hidden = false;
+    fill(frontNew()).pools.forEach(p =>
+      p.then(() => {
+        if (!sc.isConnected) return;
         clearTimeout(soon);
+        if (--left) return void (soon = setTimeout(() => mix(false), 400));
         wait.remove();
         mix(true);
-        if (!Object.values(got).some(l => l.length))
+        soft = true;
+        if (!offline() && !Object.values(got).some(l => l.length))
           deals.sec.before(
             h(
               'p.muted',
@@ -1073,10 +1169,12 @@ function store(main, _, top) {
               )
             )
           );
-      }
-    });
+      })
+    );
+  })();
   if (dealsOf) dealsFrom(dealsOf);
   if (!shops.length) {
+    light();
     wait.remove();
     page.append(
       h(
@@ -1089,11 +1187,6 @@ function store(main, _, top) {
       )
     );
   }
-  const others = shops.filter(s => s !== 'steam' && s !== 'playstation' && !DEALERS[s]);
-  Promise.all([rowOf('top'), ...others.map(s => pageOf(s, { sort: 'pop' }))]).then(ls => topRow.put(joined(weave(ls)), 12));
-  const pc = others.filter(s => ['gog', 'epic'].includes(s)),
-    src = shown('steam') || pc.length ? pc : others.slice(0, 3);
-  Promise.all([rowOf('new'), ...src.map(s => pageOf(s, { sort: 'new' }))]).then(ls => fresh.put(joined(weave(ls)), 12));
   if (top) {
     const go_ = () => {
       sc.scrollTop = top;
@@ -1199,7 +1292,7 @@ function similarSection(title, steam, inStore) {
     const w = rarity(),
       key = norm(title);
     const lib = S.lib
-        .filter(g => g.key !== key && !g.hidden && g.facts?.t)
+        .filter(g => g.key !== key && !g.hidden && !lent(g) && g.facts?.t)
         .map(g => ({ g, v: alike(t, g.facts.t, w) }))
         .filter(x => x.v > 0.3)
         .sort((a, b) => b.v - a.v)

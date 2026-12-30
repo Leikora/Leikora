@@ -163,14 +163,15 @@ pub fn page(ctx: &Ctx, shop: &str, a: &Value, from: u64) -> Result<Value> {
 
 fn unable(ctx: &Ctx, shop: &str, f: &F) -> Option<&'static str> {
     let g = f.genre;
+    let eu = ["EUR", "GBP"].contains(&ctx.cash(shop).unwrap_or(""));
     match shop {
         s if ctx.cash(s).is_none() => Some("region"),
-        "nintendo" if f.demo && ctx.cash(shop) != Some("EUR") && ctx.cash(shop) != Some("GBP") => Some("demo"),
+        "nintendo" if f.demo && !eu => Some("demo"),
         s if f.gem && s != "steam" => Some("gem"),
         s if f.demo && !["steam", "gog", "nintendo"].contains(&s) => Some("demo"),
         "xbox" if g.is_some_and(|g| g.3.is_empty()) => Some("genre"),
-        "nintendo" if !["EUR", "GBP"].contains(&ctx.cash(shop).unwrap_or("")) && g.is_some_and(|g| !nin_genre(ctx, g.0)) => Some("genre"),
-        "nintendo" if !["EUR", "GBP"].contains(&ctx.cash(shop).unwrap_or("")) && !f.mode.is_empty() => Some("mode"),
+        "nintendo" if !eu && g.is_some_and(|g| !nin_genre(ctx, g.0)) => Some("genre"),
+        "nintendo" if !eu && !f.mode.is_empty() => Some("mode"),
         "nintendo" if g.is_some_and(|g| g.4.is_empty()) => Some("genre"),
         "playstation" if g.is_some_and(|g| g.5.is_empty()) => Some("genre"),
         "xbox" | "nintendo" | "playstation" if f.sort == "rating" => Some("rating"),

@@ -1,6 +1,6 @@
 use super::*;
 use crate::{
-    http::{enc, json, json_unless, AuthExpired, J},
+    http::{enc, json, json_unless, peek, AuthExpired, J},
     sys::*,
 };
 use serde_json::json;
@@ -31,7 +31,11 @@ fn keep(ctx: &Ctx, v: &Value, old: &Value) -> Result<Value> {
     let until = iso(&v.s("/expiration")).map_or(now() + 3600, |t| t + iso(&v.s("/serverTime")).map_or(0, |s| now() - s));
     let remember = [v.s("/rememberMeTicket"), old.s("/remember")].into_iter().find(|s| !s.is_empty());
     let s = json!({"ticket": v["ticket"], "session": v["sessionId"], "user": v["userId"], "remember": remember, "until": until - 120});
-    ctx.db.set_secret("ubisoft", &s)?;
+    if old.is_null() {
+        ctx.db.set_secret("ubisoft", &s)?
+    } else {
+        ctx.db.renew_secret("ubisoft", &s)?
+    }
     Ok(s)
 }
 fn access(ctx: &Ctx) -> Result<Option<Value>> {
@@ -297,6 +301,56 @@ impl Connector for Ubisoft {
         let a = access(ctx)?.ok_or(AuthExpired)?;
         let v = json(signed(ctx.http.get(&format!("{API}/v3/profiles/{}", a.s("/user"))), &a))?;
         Ok(json!({"name": v["nameOnPlatform"], "avatar": format!("https://ubisoft-avatars.akamaized.net/{}/default_256_256.png", a.s("/user"))}))
+    }
+    fn friends(&self, ctx: &Ctx) -> Result<Option<Vec<Friend>>> {
+        let Some(a) = access(ctx)? else { return Ok(None) };
+        let get = |path: &str| json_unless(signed(ctx.http.get(&format!("{API}{path}")), &a), &[400, 403, 404]);
+        let mut l = known_friends(ctx, "ubisoft", 1800, || {
+            let v = match get(&format!("/v3/profiles/{}/friends?locale=en-US", a.s("/user")))? {
+                Some(v) if v["friends"].is_array() => v,
+                _ => get("/v2/profiles/me/friends")?.unwrap_or_default(),
+            };
+            let Some(l) = v["friends"].as_array() else { bail!("Ubisoft hat keine Freundesliste geschickt") };
+            let first = |f: &Value, k: &[&str]| k.iter().map(|k| f.s(k)).find(|s| !s.is_empty()).unwrap_or_default();
+            let real = l.iter().filter(|f| ["", "friends", "accepted"].contains(&first(f, &["/state", "/relationship"]).to_lowercase().as_str()));
+            let mut l: Vec<Friend> = real
+                .map(|f| Friend {
+                    id: first(f, &["/pid", "/profileId", "/friendId", "/userId", "/id"]),
+                    name: first(f, &["/nameOnPlatform", "/username", "/name"]),
+                    ..Default::default()
+                })
+                .collect();
+            for part in l.chunks_mut(40) {
+                let who: Vec<&str> = part.iter().map(|f| f.id.as_str()).collect();
+                let v = get(&format!("/v3/profiles?profileIds={}", who.join(","))).ok().flatten().unwrap_or_default();
+                for f in part {
+                    let Some(p) = v.arr("/profiles").iter().find(|p| p.s("/profileId") == f.id) else { continue };
+                    f.alt = p.s("/userId");
+                    if f.name.is_empty() {
+                        f.name = p.s("/nameOnPlatform")
+                    }
+                }
+            }
+            l.retain(|f| !f.name.is_empty());
+            l.iter_mut().for_each(|f| f.avatar = Some(format!("https://ubisoft-avatars.akamaized.net/{}/default_146_146.png", f.id)));
+            Ok(l)
+        })?;
+        for part in l.chunks_mut(40) {
+            let who = part.iter().map(|f| if f.alt.is_empty() { f.id.as_str() } else { f.alt.as_str() }).collect::<Vec<_>>().join(",");
+            let (st, v) = peek(signed(ctx.http.get(&format!("{API}/v1/users/onlineStatuses?UserIds={who}")), &a).header("Ubi-LocaleCode", "en-US"))?;
+            mute_status(ctx, "ubisoft", &format!("{st} {}", v.s("/errorCode")));
+            for f in part {
+                f.state = v.arr("/onlineStatuses").iter().find(|s| [&f.alt, &f.id].contains(&&s.s("/userId"))).and_then(|s| {
+                    match s.s("/onlineStatus").to_lowercase().as_str() {
+                        "online" => Some("online"),
+                        "away" | "dnd" => Some("away"),
+                        "offline" => Some("offline"),
+                        _ => None,
+                    }
+                })
+            }
+        }
+        Ok(Some(l))
     }
     fn login(&self, _: &Ctx) -> Option<WebLogin> {
         login("ubisoft", START, &["connect.ubisoft.com"], DRIVER)

@@ -16,10 +16,12 @@ function melde(string $text): void
     echo date('Y-m-d H:i:s ') . $text . PHP_EOL;
 }
 
-function schreibe(string $datei, array $daten): void
+function schreibe(string $datei, array $daten, int $rechte = 0644): void
 {
     $json = json_encode($daten, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR);
     $neu = $datei . '.neu';
+    touch($neu);
+    chmod($neu, $rechte);
     if (file_put_contents($neu, $json) !== strlen($json) || !rename($neu, $datei)) {
         throw new RuntimeException("$datei lässt sich nicht schreiben");
     }
@@ -64,8 +66,7 @@ final class Igdb
             throw new RuntimeException("Anmeldung bei Twitch abgelehnt ($status $fehler). Stimmen client_id und client_secret?");
         }
         $this->token = $daten['access_token'];
-        schreibe($this->ablage, ['id' => $this->id, 'token' => $this->token, 'bis' => time() + (int) ($daten['expires_in'] ?? 0)]);
-        chmod($this->ablage, 0600);
+        schreibe($this->ablage, ['id' => $this->id, 'token' => $this->token, 'bis' => time() + (int) ($daten['expires_in'] ?? 0)], 0600);
     }
 
     public function frage(string $was, string $abfrage): array

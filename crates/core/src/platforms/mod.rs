@@ -1,5 +1,9 @@
-use crate::{db::Db, http::Http, model::*};
-use anyhow::{bail, Result};
+use crate::{
+    db::Db,
+    http::{Http, J},
+    model::*,
+};
+use anyhow::{bail, Context, Result};
 use serde_json::Value;
 use std::sync::Arc;
 
@@ -10,6 +14,7 @@ mod ea;
 pub mod emufind;
 pub mod emulator;
 pub(crate) mod epic;
+mod epic_live;
 mod gog;
 pub(crate) mod humble;
 mod itch;
@@ -53,6 +58,31 @@ pub struct Outdated {
     pub uri: String,
 }
 
+#[derive(Default, Clone, serde::Serialize)]
+pub struct Friend {
+    pub id: String,
+    pub name: String,
+    pub avatar: Option<String>,
+    pub state: Option<&'static str>,
+    pub game: Option<String>,
+    pub seen: Option<i64>,
+    #[serde(skip)]
+    pub alt: String,
+}
+pub(crate) const HAS_FRIENDS: [&str; 7] = ["steam", "xbox", "playstation", "epic", "gog", "ea", "ubisoft"];
+
+pub(crate) fn known_friends(ctx: &Ctx, platform: &str, age: i64, ask: impl FnOnce() -> Result<Vec<Friend>>) -> Result<Vec<Friend>> {
+    let v = crate::store::cached(ctx, &format!("mates_{platform}_list"), age, || {
+        Ok(ask()?.into_iter().filter(|f| !f.id.is_empty()).map(|f| serde_json::json!([f.id, f.name, f.avatar, f.alt])).collect())
+    })?;
+    let l = v.as_array().into_iter().flatten();
+    Ok(l.map(|f| Friend { id: f.s("/0"), name: f.s("/1"), avatar: f[2].as_str().map(str::to_string), alt: f.s("/3"), ..Default::default() }).collect())
+}
+
+pub(crate) fn mute_status(ctx: &Ctx, platform: &str, why: &str) {
+    ctx.db.cache(&format!("mates_{platform}_why"), &Value::from(why))
+}
+
 pub trait Connector: Send + Sync {
     fn info(&self) -> PlatformInfo;
 
@@ -67,6 +97,9 @@ pub trait Connector: Send + Sync {
     }
     fn me(&self, _ctx: &Ctx) -> Result<Value> {
         Ok(Value::Null)
+    }
+    fn friends(&self, _ctx: &Ctx) -> Result<Option<Vec<Friend>>> {
+        Ok(None)
     }
     fn achievements(&self, _ctx: &Ctx, _e: &Entry) -> Result<Vec<Value>> {
         bail!("Diese Plattform gibt keine Erfolge heraus")
@@ -159,7 +192,7 @@ pub fn library(ctx: &Ctx) -> Result<Vec<Entry>> {
     let ea = if has("eaplay") { ctx.db.cached(&format!("eaplay_{}_{}", ctx.region().0, ctx.xbox_lang()), i64::MAX) } else { None };
     let in_ea = |t: &str| ea.as_ref().and_then(Value::as_array).is_some_and(|l| l.iter().any(|x| *x == norm(t)));
     let mut l = ctx.db.entries()?;
-    l.retain(|e| all || e.installed || e.extra["pass"] != true || has("eaplay") && (e.platform == "ea" || in_ea(&e.title)));
+    l.retain(|e| all || e.installed || e.lent() || e.extra["pass"] != true || has("eaplay") && (e.platform == "ea" || in_ea(&e.title)));
     Ok(l)
 }
 

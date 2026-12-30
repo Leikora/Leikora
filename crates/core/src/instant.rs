@@ -166,7 +166,7 @@ pub fn price(ctx: &Ctx, title: &str) -> Result<Option<Value>> {
     let lang = if cc == "BR" && lang == "pt" { "br" } else { TONGUES.iter().find(|t| **t == lang).unwrap_or(&"en") };
     let hidden = platforms::hidden_shops(ctx);
     let kinds: Vec<&str> = std::iter::once("pc").chain(STORES.iter().filter(|t| t.2 != "pc" && !hidden.contains(&t.1)).map(|t| t.2)).collect();
-    let v = store::cached(ctx, &format!("ig_{cc}_{lang}_{}_{k}", kinds.concat()), 12 * 3600, || {
+    let v = store::cached_for(ctx, &format!("ig_{cc}_{lang}_{}_{k}", kinds.concat()), 12 * 3600, 86400, || {
         let mut out = vec![];
         for kind in &kinds {
             let mut hits: Vec<_> = l.iter().filter(|i| i["title"] == k && i["kind"] == *kind).map(|i| (sells(&i.s("/land"), &cc), i)).collect();

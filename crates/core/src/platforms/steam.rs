@@ -100,24 +100,22 @@ impl Connector for Steam {
     fn installed(&self, _: &Ctx) -> Result<Vec<Entry>> {
         let mut out = vec![];
         for (apps, v) in manifests() {
-            {
-                let Some(a) = v.get("appstate") else { continue };
-                let (Some(id), Some(name)) = (a.str("appid"), a.str("name")) else { continue };
-                if id == "228980" || name.starts_with("Proton ") || name.starts_with("Steam Linux Runtime") {
-                    continue;
-                }
-                let flags: u32 = a.str("stateflags").and_then(|s| s.parse().ok()).unwrap_or(0);
-                if flags & 4 == 0 {
-                    continue;
-                }
-                out.push(Entry {
-                    installed: true,
-                    install_dir: a.str("installdir").map(|d| apps.join("common").join(d).display().to_string()),
-                    size: a.str("sizeondisk").and_then(|s| s.parse().ok()),
-                    last_played: a.str("lastplayed").and_then(|s| s.parse().ok()).filter(|t| *t > 0),
-                    ..entry(id.into(), name.into())
-                });
+            let Some(a) = v.get("appstate") else { continue };
+            let (Some(id), Some(name)) = (a.str("appid"), a.str("name")) else { continue };
+            if id == "228980" || name.starts_with("Proton ") || name.starts_with("Steam Linux Runtime") {
+                continue;
             }
+            let flags: u32 = a.str("stateflags").and_then(|s| s.parse().ok()).unwrap_or(0);
+            if flags & 4 == 0 {
+                continue;
+            }
+            out.push(Entry {
+                installed: true,
+                install_dir: a.str("installdir").map(|d| apps.join("common").join(d).display().to_string()),
+                size: a.str("sizeondisk").and_then(|s| s.parse().ok()),
+                last_played: a.str("lastplayed").and_then(|s| s.parse().ok()).filter(|t| *t > 0),
+                ..entry(id.into(), name.into())
+            });
         }
         Ok(out)
     }
@@ -173,11 +171,33 @@ impl Connector for Steam {
                 ..entry(g.s("/appid"), g.s("/name"))
             })
             .collect();
+        let lent = family(ctx, token, &sid, &list);
+        ctx.db.set_kv("family_error", &lent.as_ref().err().map(|e| format!("{e:#}")))?;
+        list.extend(match lent {
+            Ok(l) => l,
+            Err(_) => ctx.db.entries()?.into_iter().filter(|e| e.platform == "steam" && e.lent() && list.iter().all(|x| x.id != e.id)).map(away).collect(),
+        });
         let q = [("access_token", token), ("min_last_played", "0")];
-        let seen = json(ctx.http.get("https://api.steampowered.com/IPlayerService/ClientGetLastPlayedTimes/v1/").query(&q)).unwrap_or_default();
+        let seen = json(ctx.http.get("https://api.steampowered.com/IPlayerService/ClientGetLastPlayedTimes/v1/").query(&q));
+        if seen.is_err() {
+            for o in ctx.db.entries()?.into_iter().filter(|o| o.platform == "steam") {
+                if let Some(e) = list.iter_mut().find(|e| e.id == o.id) {
+                    e.extra["first"] = o.extra["first"].clone();
+                    if e.lent() {
+                        (e.playtime_min, e.last_played, e.extra["recent"]) = (o.playtime_min, o.last_played, o.extra["recent"].clone())
+                    }
+                }
+            }
+        }
+        let seen = seen.unwrap_or_default();
         for t in seen.arr("/response/games") {
             if let Some(e) = list.iter_mut().find(|e| e.id == t.s("/appid")) {
-                e.extra["first"] = serde_json::json!(t["first_playtime"].as_i64().filter(|t| *t > 0))
+                e.extra["first"] = json!(t["first_playtime"].as_i64().filter(|t| *t > 0));
+                if e.lent() {
+                    e.playtime_min = t["playtime_forever"].as_u64().unwrap_or(0);
+                    e.last_played = t["last_playtime"].as_i64().filter(|t| *t > 0);
+                    e.extra["recent"] = t["playtime_2weeks"].clone()
+                }
             }
         }
         artwork(ctx, &mut list);
@@ -186,6 +206,9 @@ impl Connector for Steam {
     }
     fn me(&self, ctx: &Ctx) -> Result<Value> {
         crate::profile::me(ctx)
+    }
+    fn friends(&self, ctx: &Ctx) -> Result<Option<Vec<Friend>>> {
+        crate::profile::steam_friends(ctx)
     }
     fn achievements(&self, ctx: &Ctx, e: &Entry) -> Result<Vec<Value>> {
         crate::profile::game_achievements(ctx, &e.id)
@@ -249,6 +272,48 @@ impl Connector for Steam {
             _ => Some(format!("steam://openurl/https://store.steampowered.com{}", u.path())),
         }
     }
+}
+
+fn away(e: Entry) -> Entry {
+    Entry { installed: false, install_dir: None, size: None, ..e }
+}
+
+fn family(ctx: &Ctx, token: &str, me: &str, own: &[Entry]) -> Result<Vec<Entry>> {
+    if ctx.db.kv::<Value>("settings").is_some_and(|s| s["family"] == false) {
+        return Ok(vec![]);
+    }
+    let ask = |m: &str, q: &[(&str, &str)]| {
+        json(ctx.http.get(&format!("https://api.steampowered.com/IFamilyGroupsService/{m}/v1/")).query(&[("access_token", token)]).query(q))
+    };
+    let g = ask("GetFamilyGroupForUser", &[("steamid", me), ("include_family_group_response", "true")])?;
+    let id = g.s("/response/family_groupid");
+    if id.is_empty() || id == "0" || g.at("/response/is_not_member_of_any_group") == true {
+        ctx.db.del("kv", "steam_family")?;
+        return Ok(vec![]);
+    }
+    let v = ask(
+        "GetSharedLibraryApps",
+        &[("family_groupid", &id), ("include_own", "true"), ("include_excluded", "false"), ("language", "english"), ("steamid", me)],
+    )?;
+    let apps = v.at("/response/apps").as_array().context("Steam antwortet nicht wie erwartet")?;
+    let owners = |a: &Value| a.arr("/owner_steamids").iter().map(|o| o.s("")).collect::<Vec<_>>();
+    let mut people: Vec<String> = g.arr("/response/family_group/members").iter().map(|m| m.s("/steamid")).chain(apps.iter().flat_map(owners)).collect();
+    people.sort();
+    people.dedup();
+    ctx.db.set_kv("steam_family", &people)?;
+    let names: std::collections::HashMap<String, Value> =
+        crate::profile::persons(ctx, token, &people).unwrap_or_default().into_iter().map(|p| (p.s("/id"), p["name"].clone())).collect();
+    let have: std::collections::HashSet<&str> = own.iter().map(|e| e.id.as_str()).collect();
+    Ok(apps
+        .iter()
+        .filter(|a| a["app_type"].as_i64().unwrap_or(1) == 1 && a["exclude_reason"].as_i64().unwrap_or(0) == 0 && !a.s("/name").is_empty())
+        .filter(|a| !have.contains(a.s("/appid").as_str()) && !owners(a).iter().any(|o| o == me))
+        .map(|a| {
+            let who = owners(a);
+            let extra = json!({"pass": true, "copies": who.len(), "family": who.iter().filter_map(|o| names.get(o)).collect::<Vec<_>>()});
+            Entry { extra, ..entry(a.s("/appid"), a.s("/name")) }
+        })
+        .collect())
 }
 
 pub fn store_item(ctx: &Ctx, i: &Value) -> Option<Value> {

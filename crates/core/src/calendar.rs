@@ -5,7 +5,7 @@ use crate::{
     platforms::{self, Ctx},
     steam_api, sys,
 };
-use anyhow::{bail, Result};
+use anyhow::{bail, Context, Result};
 use serde_json::{json, Value};
 
 pub fn upcoming(ctx: &Ctx) -> Result<Value> {
@@ -13,6 +13,9 @@ pub fn upcoming(ctx: &Ctx) -> Result<Value> {
     let (full, part) = (format!("calendar5_{cc}_{lo}"), format!("calendar5_part_{cc}_{lo}"));
     if let Some(v) = ctx.db.cached(&full, 12 * 3600).or_else(|| ctx.db.cached(&part, 20 * 60)) {
         return Ok(v);
+    }
+    if crate::store::kept_only() {
+        return ctx.db.cached(&full, 14 * 86400).or_else(|| ctx.db.cached(&part, 14 * 86400)).context("Noch nichts gespeichert");
     }
     match collect(ctx) {
         Ok((v, complete)) => {

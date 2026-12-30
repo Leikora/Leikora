@@ -1,5 +1,63 @@
 # Changelog
 
+## 0.7.3
+**One friends list for all your platforms, playtime for every start, your Steam family, and a security check of the whole program.**
+
+### New
+- Your friends from Steam, Xbox, PlayStation, Epic, GOG, EA and Ubisoft in one sidebar. The button with the two people at the top shows and hides it, and it stays in place while you move between pages.
+- See who is playing right now, who is online and who was last seen when. Where a platform does not tell the status, Leikora says so and puts those friends at the end. That group and the offline one fold away with a click. EA only gives the names.
+- The status of your Epic friends works as soon as Epic is connected. Epic has no invisible status, so Leikora reports you as offline to every Epic friend right after it connects. You may still appear as away for a moment.
+- Link the accounts of one person, and they appear only once.
+- Ask Leikora to tell you when a certain friend comes online.
+- Open a friend to go straight to the game they are playing, to the games you have in common on Steam, or to the Steam chat.
+- The page of a game shows which friends are playing it right now.
+- Rest the mouse on a shortened name, game or time to read it in full.
+- Hide platforms you do not want to see in the list with a click on their logo.
+- Playtime is now measured no matter how you start a game: from Leikora, its launcher or the desktop. Leikora only has to be running, the notification area is enough. Emulators still count only when started from Leikora.
+- Idle time is counted separately. After ten minutes without input, or with the game in the background, time no longer counts as played. Playtimes from the platforms stay as they are. You can turn this off in the settings.
+- Leave a single game out of the measurement under “Manage” on its page, useful for tools such as wallpaper programs.
+- Games from your Steam family appear in the library with the name of the owner. Leikora shows when a family member is playing one, and whether a copy is still free. Shared games do not count as bought, so they stay visible in the store and out of your badges and statistics until you play them.
+- The storage page lists games that are installed through more than one launcher and how much space you get back.
+- Game and store pages show how many people are playing on Steam right now.
+- Artwork in the background of more pages: the store shows one of the featured games, the wishlist a game from your list, and both change with every visit. For your profile you pick a game from your library and then one of its pictures.
+- After an update, a window shows the highlights of the new version in your language. You can open it again under Settings, About and help.
+- Without internet the store says so at the top of every page, and it reloads by itself once you are back online.
+
+### Improved
+- The store builds up many times faster, above all with a large library. It opens at once with what was loaded last and gets fresh offers in the background. New games and prices go in where you are not looking, so nothing jumps while you read. In games you can see, only the price changes. Leikora also refreshes the store while you are on other pages.
+- The general settings are tidied up: language, region, start and window stay there. Playtime, Discord and the shelves moved to “Playing and library”, the sync interval to “Platforms”, and the tour, setup assistant and translation tool to “About and help”.
+
+### Fixed
+- Time while the PC was asleep no longer counts as playtime.
+- A sync in the middle of a game no longer counts that time twice in the statistics.
+- When a shop does not answer, Leikora no longer shows prices from last week as current, and it no longer reports the same price alert again.
+- Offers from Nintendo and PlayStation that were saved with a wish no longer count as a sale forever.
+- An expired sign-in is renewed in more places instead of showing old data.
+- Epic wishlists work again by themselves after a short block by Epic, without a restart.
+- “Store page” opens the shop of your country for PlayStation, Nintendo and Xbox instead of always the German one.
+- Selecting several games in the library is no longer lost when covers or a sync finish in the background.
+- In sofa mode the start button is right again after a game ends, and the arrow keys no longer skip a screenshot.
+- Turning off a time reminder also cancels the “10 more minutes”.
+- Amounts in different currencies are converted before they are added up in the bundle check and when importing purchases, and free games stay in the list when you change the currency.
+- When the exchange rate for a purchase is missing, for example without internet, the spending page says what is not in the totals.
+- Hidden games no longer count in the days, months and badges of your statistics.
+- Series count only parts you own, not games from a subscription or your Steam family.
+- Release dates are no longer a day early west of Europe.
+- Many smaller fixes for keyboard focus, screen readers and slow connections.
+- The scroll bar of a page starts below the menu bar, so you can grab it at the very top too.
+- The year in review showed the total playtime of a game as if it had all been played in that year. It now uses the hours Steam counted for each year since 2022, and on other platforms only hours that belong to the year for certain. Where they are not known, Leikora says so.
+
+### Security
+No serious problem was found in the check, and several places are now stricter.
+
+- Only the windows of Leikora itself can talk to the program. Sign-in windows are refused even if a website tries.
+- Games and shop pages only open through the launchers Leikora knows and through secure web addresses. File paths and other programs are refused.
+- Sign-in windows show the address of the website in their title, so you can see where you enter your password.
+- Leikora cannot be embedded in another page, and pictures from the internet have a fixed size limit while loading.
+
+### Updating
+If you used the installer, Leikora offers this version by itself, or under Settings, About and help. You can also download `Leikora_0.7.3_x64-setup.exe` below and run it. Your library, settings and sign-ins stay.
+
 ## 0.7.2
 **Sound in the trailer cinema, a tidier price comparison and a security update.**
 

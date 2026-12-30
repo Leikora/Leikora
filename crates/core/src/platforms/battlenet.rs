@@ -124,7 +124,7 @@ impl Connector for BattleNet {
             _ if e.extra["classic"] == true => Launch::uri("https://account.battle.net/games#classic-game-accounts"),
             Action::Play | Action::Install => Launch::uri(format!("battlenet://{}", e.id)),
             Action::Uninstall => uninstall_via_windows(),
-            Action::Store => Launch::uri("https://eu.shop.battle.net/de-de"),
+            Action::Store => Launch::uri("https://shop.battle.net/"),
         })
     }
 }

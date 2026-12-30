@@ -5,18 +5,23 @@ impl Engine {
     pub(super) fn alarm(&self, a: &Value) -> Result<Value> {
         let db = &self.ctx.db;
         if a["off"] == true {
-            db.del("kv", "alarm")?
+            db.del("kv", "alarm")?;
+            db.del("kv", "snooze")?
         } else if let Some(at) = a["at"].as_i64() {
             if a["snooze"] == true {
                 db.set_kv("snooze", &json!({"at": at, "daily": a["daily"]}))?;
-                return Ok(db.kv("alarm").unwrap_or_default());
+                return self.alarm(&Value::Null);
             }
             if !(sys::now()..sys::now() + 2 * 86400).contains(&at) {
                 bail!("Diese Uhrzeit geht nicht")
             }
             db.set_kv("alarm", &json!({"at": at, "daily": a["daily"] == true, "clock": a["clock"]}))?
         }
-        Ok(db.kv("alarm").unwrap_or_default())
+        let mut v: Value = db.kv("alarm").unwrap_or_default();
+        if let Some(s) = db.kv::<Value>("snooze") {
+            v["snooze"] = s["at"].clone()
+        }
+        Ok(v)
     }
     pub fn ring(&self) {
         self.ring_one("alarm");

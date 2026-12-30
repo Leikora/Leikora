@@ -17,7 +17,7 @@ const followBtn = (n, then) => {
   return b;
 };
 const inQuarter = i => {
-  const d = new Date(i.date * 1000);
+  const d = dateOf(i.date || 0);
   if (!i.date || i.prec === 'open') return T('Termin offen', 'No date yet');
   if (i.prec === 'day') return day(i.date);
   if (i.prec === 'month') return d.toLocaleDateString(loc(), { month: 'long', year: 'numeric' });
@@ -105,8 +105,9 @@ function studios(main, _, top) {
   };
   const load = guard(async () => {
     hints();
-    const l = S.studios.length ? await api('studio_page') : [];
-    if (!sc.isConnected) return;
+    const me = (load.turn = (load.turn || 0) + 1),
+      l = S.studios.length ? await api('studio_page') : [];
+    if (!sc.isConnected || me !== load.turn) return;
     box.replaceChildren(...(l.length ? l.map(part) : [h('p.muted', {}, T('Du folgst noch keinem Studio.', 'You are not following any studio yet.'))]));
   });
   sc.append(

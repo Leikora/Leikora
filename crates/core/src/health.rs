@@ -59,28 +59,40 @@ fn up(ctx: &Ctx, url: &str) -> bool {
 }
 
 pub fn check(ctx: &Ctx, fresh: bool) -> Result<Value> {
-    store::cached(ctx, "health", if fresh { 60 } else { 600 }, || {
-        std::thread::scope(|t| {
-            let probes: Vec<_> = PROBE.iter().map(|(id, u)| (*id, t.spawn(move || up(ctx, u)))).collect();
-            let pages = [("epic", t.spawn(|| epic(ctx))), ("playstation", t.spawn(|| sony(ctx))), ("xbox", t.spawn(|| xbox(ctx)))];
-            let mut bad = Map::new();
-            let mut any = false;
-            for (id, h) in probes {
-                if h.join().unwrap_or(true) {
-                    any = true
-                } else {
-                    bad.insert(id.into(), json!({"hard": true, "what": []}));
-                }
-            }
-            for (id, h) in pages {
-                if let Ok(Ok(s)) = h.join() {
-                    any = true;
-                    if let Some(s) = s {
-                        bad.insert(id.into(), s);
+    let gone = ctx.db.cached("health", 86400).is_some_and(|v| v["offline"] == true);
+    store::cached(
+        ctx,
+        "health",
+        if gone {
+            5
+        } else if fresh {
+            60
+        } else {
+            600
+        },
+        || {
+            std::thread::scope(|t| {
+                let probes: Vec<_> = PROBE.iter().map(|(id, u)| (*id, t.spawn(move || up(ctx, u)))).collect();
+                let pages = [("epic", t.spawn(|| epic(ctx))), ("playstation", t.spawn(|| sony(ctx))), ("xbox", t.spawn(|| xbox(ctx)))];
+                let mut bad = Map::new();
+                let mut any = false;
+                for (id, h) in probes {
+                    if h.join().unwrap_or(true) {
+                        any = true
+                    } else {
+                        bad.insert(id.into(), json!({"hard": true, "what": []}));
                     }
                 }
-            }
-            Ok(if any { json!({"shops": bad}) } else { json!({"offline": true, "shops": {}}) })
-        })
-    })
+                for (id, h) in pages {
+                    if let Ok(Ok(s)) = h.join() {
+                        any = true;
+                        if let Some(s) = s {
+                            bad.insert(id.into(), s);
+                        }
+                    }
+                }
+                Ok(if any { json!({"shops": bad}) } else { json!({"offline": true, "shops": {}}) })
+            })
+        },
+    )
 }

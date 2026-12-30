@@ -91,7 +91,7 @@ const wordsOf = t =>
 const begins = (t, n) => n.join('').length > 3 && n.every((w, i) => t[i] === w);
 function forYou(l) {
   const names = S.series.filter(s => s.games.some(partGame)).map(s => [wordsOf(s.name), s.name]),
-    stems = S.lib.map(g => [wordsOf(g.title.split(/:| [-–] /)[0].replace(/\s+(\d+|[IVX]+)$/, '')), g]),
+    stems = S.lib.filter(g => !g.hidden && mineToo(g)).map(g => [wordsOf(g.title.split(/:| [-–] /)[0].replace(/\s+(\d+|[IVX]+)$/, '')), g]),
     out = [],
     rest = [];
   for (const g of l) {
@@ -246,7 +246,7 @@ function dlcSection(steam) {
   return s;
 }
 
-const steamOf = g => g.entries.find(e => e.platform === 'steam' && !isKey(e))?.id;
+const steamOf = g => g.entries.find(e => e.platform === 'steam' && !isKey(e) && !famOf(e))?.id;
 const dlcBtn = () =>
   S.lib.some(steamOf) &&
   h(
@@ -315,7 +315,10 @@ function dlcPage(main, _, top) {
             {},
             v.known && !x.miss.length && !x.free.length
               ? h('span.muted', {}, T('Alles da', 'Complete'))
-              : [x.good ? h('span.better', {}, setText(x)) : '', h('b', {}, x.sum ? amount(x.sum, x.cur) : T('Kostenlos', 'Free'))]
+              : [
+                  x.good ? h('span.better', {}, setText(x)) : '',
+                  h('b', {}, x.sum ? amount(x.sum, x.cur) : x.free.length ? T('Kostenlos', 'Free') : T('Kommt noch', 'Coming soon')),
+                ]
           )
         )
       )
@@ -352,9 +355,10 @@ function coopRound(box, who) {
     group = ['me', ...who.map(p => p.id)],
     names = l => new Intl.ListFormat(loc(), { type: 'conjunction' }).format(l.map(name));
   box.replaceChildren(h('div.loading', {}, T('Rechne aus, was euch wenig kostet …', 'Working out what costs you little …')));
+  const me = box.turn;
   api('round', { ids: who.map(p => p.id) })
     .then(r => {
-      if (!box.isConnected) return;
+      if (!box.isConnected || me !== box.turn) return;
       const draw = () => {
         const l = r.list.filter(o => !FR.coop || o.coop),
           paid = l

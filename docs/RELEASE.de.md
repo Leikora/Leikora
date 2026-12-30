@@ -3,12 +3,14 @@
 `release.bat` und `zuruecksetzen.bat` liegen nur auf dem PC des Betreuers. Sie rufen `cargo run -p leikora-core --example release` auf, `zuruecksetzen.bat` mit `-- reset` dahinter.
 
 ## Jede Version
-1. Version in `Cargo.toml` und `src-tauri/tauri.conf.json` hochzählen und in `CHANGELOG.md` beschreiben. Die Überschrift muss mit der Version beginnen, zum Beispiel `## 0.8.0`. Dieser Abschnitt wird der Text des Releases.
+1. Version in `Cargo.toml` und `src-tauri/tauri.conf.json` hochzählen und in `CHANGELOG.md` beschreiben. Die Überschrift muss mit der Version beginnen, zum Beispiel `## 0.8.0`. Dieser Abschnitt wird der Text des Releases. Das Wichtigste kommt kurz und in allen Sprachen nach `ui/whatsnew.js`, daraus entsteht das Fenster nach dem Update. Fehlt dort die Version, bricht `release.bat` ab.
 2. `release.bat` starten.
 
 `release.bat` meldet dich über Git bei GitHub an, baut den Installer, signiert ihn für Updates, macht die Bilder für die README neu und prüft, was ins Repo kommt. Danach fragt es einmal nach. Mit „j“ lädt es Quellcode, Tag, Installer und `latest.json` hoch, veröffentlicht den Release und stellt Beschreibung und Themen des Repos ein. Mit „n“ bleibt alles auf dem PC.
 
-Bricht der Upload ab, starte `release.bat` noch einmal. Eine schon veröffentlichte Version überschreibt es nie.
+Bricht der Upload ab, starte `release.bat` noch einmal.
+
+Ist die Version schon veröffentlicht, fragt es vor dem Bauen, ob es den Release ersetzen soll. Alle Commits dieser Version werden dann zu einem, auch solche von der GitHub-Webseite. Dateien, die nur dort geändert wurden, holt es vorher auf den PC. Ältere Commits bleiben, wie sie sind. Wer die Version schon geladen hat, bekommt den neuen Stand nicht als Update, also nur kurz nach dem Veröffentlichen benutzen. Lag die Version schon bei winget, passt die Prüfsumme dort nicht mehr.
 
 Leikora fragt einmal am Tag nach der neuesten Version. Entwürfe und Vorabversionen sieht es nicht.
 

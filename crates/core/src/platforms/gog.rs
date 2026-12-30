@@ -26,7 +26,9 @@ fn token(ctx: &Ctx, q: &[(&str, &str)]) -> Result<String> {
         return Err(AuthExpired.into());
     }
     let v: Value = fine(r)?.json()?;
-    ctx.db.set_secret(
+    let save = if q.contains(&("grant_type", "refresh_token")) { crate::db::Db::renew_secret } else { crate::db::Db::set_secret };
+    save(
+        &ctx.db,
         "gog",
         &json!({"access": v["access_token"], "refresh": v["refresh_token"], "until": now() + v["expires_in"].as_i64().unwrap_or(3600) - 120}),
     )?;
@@ -227,7 +229,11 @@ impl Connector for Gog {
         for e in &mut out {
             (e.playtime_min, e.last_played) = local.get(&e.id).copied().unwrap_or_default()
         }
-        for (id, (min, last)) in stats(ctx, &tok).unwrap_or_default() {
+        let seen = match stats(ctx, &tok) {
+            Ok(s) => s,
+            Err(_) => ctx.db.entries()?.into_iter().filter(|e| e.platform == "gog").map(|e| (e.id, (e.playtime_min, e.last_played))).collect(),
+        };
+        for (id, (min, last)) in seen {
             if let Some(e) = out.iter_mut().find(|e| e.id == id) {
                 e.playtime_min = e.playtime_min.max(min);
                 e.last_played = e.last_played.max(last)
@@ -263,6 +269,33 @@ impl Connector for Gog {
         let tok = access(ctx)?.ok_or(AuthExpired)?;
         let v = json(ctx.http.get(&format!("https://users.gog.com/users/{}", user(ctx, &tok)?)).bearer_auth(&tok))?;
         Ok(json!({"name": v["username"], "avatar": v.at("/avatar/large"), "since": iso(&v.s("/created_date"))}))
+    }
+    fn friends(&self, ctx: &Ctx) -> Result<Option<Vec<Friend>>> {
+        let Some(tok) = access(ctx)? else { return Ok(None) };
+        let mut l = known_friends(ctx, "gog", 1800, || {
+            let v = json(ctx.http.get(&format!("https://chat.gog.com/users/{}/friends", user(ctx, &tok)?)).bearer_auth(&tok))?;
+            let Some(l) = v["items"].as_array() else { bail!("GOG hat keine Freundesliste geschickt") };
+            Ok(l.iter()
+                .map(|f| Friend {
+                    id: f.s("/user_id"),
+                    name: f.s("/username"),
+                    avatar: Some(f.s("/images/medium_2x")).filter(|u| !u.is_empty()),
+                    ..Default::default()
+                })
+                .collect())
+        })?;
+        let mine: Vec<(String, String)> = ctx.db.entries()?.into_iter().map(|e| (e.extra.s("/client"), e.title)).filter(|e| !e.0.is_empty()).collect();
+        for part in l.chunks_mut(100) {
+            let who = part.iter().map(|f| f.id.as_str()).collect::<Vec<_>>().join(",");
+            let r = ctx.http.get(&format!("https://presence.gog.com/statuses?user_id={who}")).bearer_auth(&tok);
+            let Some(v) = json_unless(r, &[400, 403, 404])? else { continue };
+            for f in part {
+                let on: Vec<&Value> = v.arr("/items").iter().filter(|i| i.s("/user_id") == f.id).collect();
+                f.state = Some(if on.is_empty() { "offline" } else { "online" });
+                f.game = on.iter().find_map(|i| mine.iter().find(|m| m.0 == i.s("/client_id"))).map(|m| m.1.clone())
+            }
+        }
+        Ok(Some(l))
     }
     fn wishlist(&self, ctx: &Ctx) -> Result<Option<Vec<Value>>> {
         let Some(tok) = access(ctx)? else { return Ok(None) };

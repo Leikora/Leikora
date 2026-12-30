@@ -15,9 +15,10 @@ function calendar(box, raw) {
   const wished = i => !!wishOf(i),
     tries = i => !!(radarOf(i.steam).demo || i.demo_url),
     demoTag = i => tries(i) && h('span.demo', {}, T('Demo', 'Demo'));
-  const list = items.map(i => ({ ...i, d: new Date(i.at * 1000) })),
+  const list = items.map(i => ({ ...i, d: dateOf(i.at) })),
     last = Math.min(Math.max(...list.map(i => ym(i.d))), ym(now) + 24);
-  if (CAL.month == null) CAL.month = ym(now) + (new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate() - now.getDate() < 7 && last > ym(now) ? 1 : 0);
+  if (CAL.month == null || CAL.month < ym(now))
+    CAL.month = ym(now) + (new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate() - now.getDate() < 7 && last > ym(now) ? 1 : 0);
   const star = i => {
     const b = h(
         'button.btn.icon.star',

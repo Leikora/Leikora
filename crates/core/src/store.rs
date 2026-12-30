@@ -4,19 +4,45 @@ use crate::{
     platforms::Ctx,
     steam_api,
 };
-use anyhow::{bail, Result};
+use anyhow::{bail, Context, Result};
 use serde_json::{json, Value};
 
+const KEPT: i64 = 7 * 86400;
+thread_local! {
+    static KEPT_ONLY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+pub(crate) fn kept_only() -> bool {
+    KEPT_ONLY.get()
+}
+pub(crate) fn from_kept<T>(f: impl FnOnce() -> T) -> T {
+    struct Back;
+    impl Drop for Back {
+        fn drop(&mut self) {
+            KEPT_ONLY.set(false)
+        }
+    }
+    KEPT_ONLY.set(true);
+    let _back = Back;
+    f()
+}
+
 pub(crate) fn cached(ctx: &Ctx, key: &str, age: i64, f: impl FnOnce() -> Result<Value>) -> Result<Value> {
+    cached_for(ctx, key, age, 14 * 86400, f)
+}
+pub(crate) fn cached_for(ctx: &Ctx, key: &str, age: i64, keep: i64, f: impl FnOnce() -> Result<Value>) -> Result<Value> {
     if let Some(v) = ctx.db.cached(key, age) {
         return Ok(v);
+    }
+    if kept_only() {
+        return ctx.db.cached(key, keep.min(KEPT)).context("Noch nichts gespeichert");
     }
     match f() {
         Ok(v) => {
             ctx.db.cache(key, &v);
             Ok(v)
         }
-        Err(e) => ctx.db.cached(key, 14 * 86400).ok_or(e),
+        Err(e) if e.is::<crate::http::AuthExpired>() => Err(e),
+        Err(e) => ctx.db.cached(key, keep).ok_or(e),
     }
 }
 fn lang(ctx: &Ctx) -> (String, String, String) {
@@ -161,8 +187,10 @@ pub fn pool(ctx: &Ctx, shop: &str) -> Result<Value> {
 pub fn hero(ctx: &Ctx, steam: &str, title: &str) -> Result<Value> {
     cached(ctx, &format!("hero_{steam}_{}", norm(title)), 14 * 86400, || {
         let own = steam_api::items(ctx, &[steam], json!({"include_assets": true}))?.first().and_then(|i| steam_api::asset(i, "library_hero"));
-        let other = || crate::gamesdb::find(ctx, title).ok().flatten().map(|g| g["background"].clone());
-        Ok(own.map(Value::from).or_else(other).unwrap_or_default())
+        Ok(match own {
+            Some(u) => u.into(),
+            None => crate::gamesdb::find(ctx, title)?.map(|g| g["background"].clone()).unwrap_or_default(),
+        })
     })
 }
 pub fn tags_of(ctx: &Ctx, ids: &[String]) -> Value {
@@ -225,17 +253,7 @@ fn gog_list(ctx: &Ctx, filter: &str) -> Result<Vec<Value>> {
     gog_page(ctx, filter, 20)
 }
 fn gog_page(ctx: &Ctx, filter: &str, n: u32) -> Result<Vec<Value>> {
-    let (cc, cur, lo) = (ctx.region().0, ctx.cash("gog").unwrap_or("USD"), ctx.gog_lang());
-    let v = json(
-        ctx.http
-            .get(&format!("https://catalog.gog.com/v1/catalog?limit={n}&{filter}&productType=in:game,pack&countryCode={cc}&locale={lo}&currencyCode={cur}")),
-    )?;
-    Ok(v.arr("/products").iter().map(|p| json!({
-        "title": p["title"], "gog": p.s("/id"), "gog_url": p["storeLink"], "image": p["coverHorizontal"],
-        "price": p.s("/price/finalMoney/amount").parse::<f64>().ok(), "regular": p.s("/price/baseMoney/amount").parse::<f64>().ok(),
-        "currency": p.at("/price/finalMoney/currency"), "cut": p.s("/price/discount").trim_matches(['-', '%']).parse::<i64>().unwrap_or(0), "shop": "GOG",
-        "tn": p.arr("/genres").iter().chain(p.arr("/tags")).map(|t| json!([t["name"], t["slug"]])).take(14).collect::<Vec<_>>(),
-    })).collect())
+    Ok(crate::browse::gog_get(ctx, &format!("limit={n}&{filter}"))?.arr("/products").iter().map(crate::browse::gog_item).collect())
 }
 pub(crate) fn epic_gifts(ctx: &Ctx, fresh: bool) -> Result<(Vec<Value>, i64)> {
     let (cc, _, lo) = ctx.region();
@@ -251,7 +269,7 @@ pub(crate) fn epic_gifts(ctx: &Ctx, fresh: bool) -> Result<(Vec<Value>, i64)> {
         (_, false) => 300,
         _ => 1800,
     };
-    let v = if now - read < age {
+    let v = if now - read < age || kept_only() {
         old
     } else {
         let url = format!("https://store-site-backend-static.ak.epicgames.com/freeGamesPromotions?locale={}&country={cc}&allowCountries={cc}", ctx.epic_lang());
@@ -379,7 +397,7 @@ pub(crate) fn steam_app(ctx: &Ctx, id: &str) -> Result<Value> {
         bail!("Ungültige Nummer")
     }
     let (cc, _, l) = lang(ctx);
-    cached(ctx, &format!("app_{id}_{cc}_{l}"), 6 * 3600, || {
+    cached_for(ctx, &format!("app_{id}_{cc}_{l}"), 6 * 3600, 86400, || {
         let v = json(ctx.http.get(&format!("https://store.steampowered.com/api/appdetails?appids={id}&cc={cc}&l={l}")))?;
         if v[id]["success"] != true {
             bail!("Steam kennt dieses Spiel nicht (mehr)")
@@ -522,13 +540,14 @@ pub fn prices(ctx: &Ctx, hit: &Value) -> Result<Value> {
     let mut offers: Vec<Value> = [steam, gog, ms, ep, fan, gate].into_iter().flatten().collect();
     offers.extend(ig.and_then(|v| v.as_array().cloned()).unwrap_or_default());
     offers.extend(crate::feeds::offers(ctx, &sid, &title));
+    let since = hit["also_at"].as_i64().or(hit["added"].as_i64()).filter(|t| crate::sys::now() - t > 86400);
     for o in hit.arr("/also") {
         let (shop, url) = (o.s("/shop"), o.s("/url"));
         if !url.starts_with("https://") || offers.iter().any(|x| same(&x.s("/shop"), &shop)) {
             continue;
         }
         offers.push(json!({
-            "shop": shop, "price": o["price"], "regular": o["regular"], "cut": o["cut"], "currency": o["currency"], "url": url,
+            "shop": shop, "price": if since.is_some() && o["regular"].is_number() { &o["regular"] } else { &o["price"] }, "regular": o["regular"], "cut": if since.is_some() { json!(0) } else { o["cut"].clone() }, "currency": o["currency"], "url": url,
             "drm": if o["drm"].is_array() { o["drm"].clone() } else { json!([]) }
         }));
     }
@@ -556,7 +575,7 @@ pub fn prices(ctx: &Ctx, hit: &Value) -> Result<Value> {
     let hist = ctx.db.prices(&k, &cur)?;
     let since = hist.first().map(|h| h.0).filter(|t| crate::sys::now() - t > 3 * 86400);
     let low = since.map(|t| json!({"all": hist.iter().map(|h| h.1).fold(f64::INFINITY, f64::min), "currency": cur, "since": t}));
-    let tip = best.as_ref().map(|b| advice(b["price"].as_f64().unwrap_or(0.0), b["cut"].as_i64().unwrap_or(0), None, &hist));
+    let tip = best.as_ref().map(|b| advice(b["price"].as_f64().unwrap_or(0.0), b["cut"].as_i64().unwrap_or(0), &hist));
     Ok(json!({"history": hist, "advice": tip, "offers": offers, "low": low, "notes": notes}))
 }
 
@@ -583,9 +602,8 @@ pub fn subscription(ctx: &Ctx, which: &str) -> Result<Value> {
     })
 }
 
-fn advice(now: f64, cut: i64, low: Option<f64>, hist: &[(i64, f64, String)]) -> &'static str {
-    let own = hist.iter().filter(|h| h.0 < crate::sys::now() - 86400).map(|h| h.1).fold(f64::INFINITY, f64::min);
-    let low = low.unwrap_or(f64::INFINITY).min(own);
+fn advice(now: f64, cut: i64, hist: &[(i64, f64, String)]) -> &'static str {
+    let low = hist.iter().filter(|h| h.0 < crate::sys::now() - 86400).map(|h| h.1).fold(f64::INFINITY, f64::min);
     let long = hist.first().is_some_and(|h| crate::sys::now() - h.0 > 30 * 86400);
     if now == 0.0 {
         "buy"
@@ -604,11 +622,11 @@ fn advice(now: f64, cut: i64, low: Option<f64>, hist: &[(i64, f64, String)]) -> 
 #[test]
 fn kaufen_oder_warten() {
     let h = |p: &[f64]| p.iter().enumerate().map(|(i, x)| (crate::sys::now() - 86400 * (90 - i as i64), *x, String::new())).collect::<Vec<_>>();
-    assert_eq!(advice(10.0, 50, Some(9.99), &[]), "buy");
-    assert_eq!(advice(30.0, 0, Some(10.0), &[]), "wait");
-    assert_eq!(advice(30.0, 0, None, &[]), "none");
-    assert_eq!(advice(15.0, 50, None, &h(&[30.0, 15.0])), "buy");
-    assert_eq!(advice(28.0, 0, None, &h(&[25.0, 28.0])), "wait");
-    assert_eq!(advice(0.0, 100, None, &[]), "buy");
-    assert_eq!(advice(20.0, 30, None, &[(crate::sys::now(), 20.0, String::new())]), "none", "allein mit sich selbst verglichen");
+    assert_eq!(advice(10.0, 50, &h(&[9.99, 10.0])), "buy");
+    assert_eq!(advice(30.0, 0, &h(&[10.0, 30.0])), "wait");
+    assert_eq!(advice(30.0, 0, &[]), "none");
+    assert_eq!(advice(15.0, 50, &h(&[30.0, 15.0])), "buy");
+    assert_eq!(advice(28.0, 0, &h(&[25.0, 28.0])), "wait");
+    assert_eq!(advice(0.0, 100, &[]), "buy");
+    assert_eq!(advice(20.0, 30, &[(crate::sys::now(), 20.0, String::new())]), "none", "allein mit sich selbst verglichen");
 }

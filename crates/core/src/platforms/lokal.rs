@@ -68,7 +68,7 @@ impl Connector for Riot {
         let what = match a {
             Action::Play | Action::Install => "launch",
             Action::Uninstall => "uninstall",
-            Action::Store => return Ok(Launch::uri("https://www.riotgames.com/de")),
+            Action::Store => return Ok(Launch::uri("https://www.riotgames.com/")),
         };
         Ok(exe(e.extra.s("/client"), &[format!("--{what}-product={}", e.id), format!("--{what}-patchline={}", e.extra.s("/line"))], None))
     }
@@ -241,7 +241,7 @@ impl Connector for Minecraft {
             (Action::Play, Some(x)) => exe(x.clone(), &[], None),
             (Action::Play, None) => exe("explorer.exe".into(), &[r"shell:AppsFolder\Microsoft.4297127D64EC6_8wekyb3d8bbwe!Minecraft".into()], None),
             (Action::Uninstall, _) => uninstall_via_windows(),
-            _ => Launch::uri("https://www.minecraft.net/de-de"),
+            _ => Launch::uri("https://www.minecraft.net/"),
         })
     }
 }

@@ -42,7 +42,7 @@ pub fn remember(ctx: &Ctx, store: &str, ids: &[String], data: Value, none: Value
         known.insert("@".into(), json!(crate::sys::now()));
     }
     let missing: Vec<&String> = ids.iter().filter(|i| !known.contains_key(*i)).collect();
-    if missing.is_empty() {
+    if missing.is_empty() || crate::store::kept_only() {
         return known;
     }
     for part in missing.chunks(50) {

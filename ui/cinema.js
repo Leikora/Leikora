@@ -170,6 +170,7 @@ function cinema(main) {
       if (n < 0) return ((n = -1), next(1));
       const i = l[n];
       if (!i) {
+        n = l.length;
         cur = null;
         info.replaceChildren(h('p', {}, T('Das war alles für heute.', 'That is all for today.')));
         bar.replaceChildren(btn('back', T('Kino verlassen', 'Leave the cinema'), () => step(-1), 'pri'));
@@ -192,9 +193,9 @@ function cinema(main) {
   v.addEventListener('ended', () => next(1));
   v.addEventListener('failed', () => next(1));
   v.addEventListener('error', () => v.src && next(1));
-  v.onclick = () => (v.paused ? v.play() : v.pause());
   box.onmousemove = calm;
   const pause = () => (v.paused ? v.play() : v.pause());
+  v.onclick = pause;
   const keys = e => {
     if (document.querySelector('dialog[open]') || S.sofa) return;
     const f = {

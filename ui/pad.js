@@ -24,7 +24,7 @@ function enterSofa() {
   PAD.beat = setInterval(heartbeat, 180);
 }
 function leaveSofa() {
-  S.sofa = false;
+  S.sofa = MT.sofa = false;
   full(false);
   cancelAnimationFrame(PAD.raf);
   clearInterval(PAD.beat);
@@ -36,7 +36,7 @@ function leaveSofa() {
 }
 const toggleSofa = () => (S.sofa ? leaveSofa() : enterSofa());
 
-const scopeOf = () => [...document.querySelectorAll('dialog[open]')].at(-1) || ($('#notes').hidden ? $('#main') : $('#notes'));
+const scopeOf = () => [...document.querySelectorAll('dialog[open]')].at(-1) || (!$('#notes').hidden ? $('#notes') : MT.sofa ? $('#mates') : $('#main'));
 const seen_ = e =>
   !e.disabled &&
   e.tabIndex >= 0 &&
@@ -367,6 +367,7 @@ function goBack() {
   const box = scopeOf();
   if (box.matches('dialog')) return box.dispatchEvent(new Event('cancel', { cancelable: true })) && box.close();
   if (box.id === 'notes') return closeNotes();
+  if (box.id === 'mates') return showMates(false);
   if (pos > 0 && hist[pos - 1].view !== 'setup') return step(-1);
   sofaMenu();
 }
@@ -401,6 +402,7 @@ function sofaMenu() {
       item('list', T('Bibliothek mit Filtern', 'Library with filters'), () => go('library')),
       item('clock', T('Zeitwecker', 'Time reminder') + (S.alarm ? ` (${timeOf(S.alarm.at)})` : ''), askAlarm),
       item('bell', T('Benachrichtigungen', 'Notifications') + (n ? ` (${n})` : ''), toggleNotes),
+      matesOn().length ? item('users', T('Freunde', 'Friends'), () => showMates(true)) : '',
       item('sync', T('Alle jetzt abgleichen', 'Sync all now'), syncAll),
       item('image', T('Größe der Anzeige', 'Display size'), () =>
         choose(

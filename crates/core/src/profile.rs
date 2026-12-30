@@ -1,7 +1,7 @@
 use crate::{
-    http::{json, J},
+    http::{json, json_unless, J},
     model::{norm, Entry},
-    platforms::{self, Ctx},
+    platforms::{self, Ctx, Friend},
     purchases, steam_api, store, sys,
 };
 use anyhow::{bail, Context, Result};
@@ -20,13 +20,17 @@ pub fn note_progress(ctx: &Ctx, platform: &str, old: &[Entry], new: &[Entry]) ->
         ctx.db.set_kv("track_since", &now)?
     }
     let first = !ctx.db.knows(platform)?;
+    let had: HashSet<String> = old.iter().filter(|e| !e.lent()).map(|e| norm(&e.title)).collect();
     let timed = old.iter().any(|e| e.playtime_min > 0);
     for e in new {
-        if let Some(o) = before.get(e.id.as_str()).filter(|o| timed && e.playtime_min > o.playtime_min) {
+        if let Some(o) = before.get(e.id.as_str()).filter(|o| timed && e.playtime_min > o.playtime_min && e.lent() == o.lent()) {
             let at = e.last_played.filter(|t| *t <= now && *t > now - 60 * 86400).unwrap_or(now);
             ctx.db.add_play(&norm(&e.title), platform, at, (e.playtime_min - o.playtime_min) as i64)?;
         }
-        ctx.db.seen(platform, &e.id, &norm(&e.title), if first { 0 } else { now })?;
+        if e.lent() {
+            continue;
+        }
+        ctx.db.seen(platform, &e.id, &norm(&e.title), if first || had.contains(&norm(&e.title)) { 0 } else { now })?;
     }
     Ok(())
 }
@@ -37,7 +41,8 @@ pub fn activity(ctx: &Ctx) -> Result<Value> {
     let mut last: HashMap<(String, String), i64> = HashMap::new();
     for (k, p, at, min) in ctx.db.plays()? {
         let from = last.insert((k.clone(), p.clone()), at).unwrap_or(0);
-        let own: i64 = ses.iter().filter(|s| s.0 == k && s.1 == p && s.2 > from && s.2 <= at + 600).map(|s| s.3 / 60).sum();
+        let part = |s: &&(String, String, i64, i64, i64)| (s.3 + s.4).min(s.2 + s.3 + s.4 - from).max(0) / 60;
+        let own: i64 = ses.iter().filter(|s| s.0 == k && s.1 == p && s.2 <= at + 600).map(|s| part(&s)).sum();
         if min > own + 1 {
             log.push(json!([k, p, at, min - own, false]))
         }
@@ -64,7 +69,8 @@ pub fn fill_facts(ctx: &Ctx, ids: &[String]) -> Result<bool> {
                 "d": i.at("/basic_info/developers/0/name"), "y": i.at("/release/steam_release_date").as_i64().map(|t| 1970 + t / 31_556_952)}));
         }
         for i in part {
-            let f = known.entry((*i).clone()).or_insert(json!({"at": sys::now()}));
+            let f = known.entry((*i).clone()).or_insert(json!({}));
+            f["at"] = json!(sys::now());
             if f["demo"].is_null() {
                 f["demo"] = json!(false)
             }
@@ -82,7 +88,7 @@ pub fn tag_names(ctx: &Ctx) -> Result<Value> {
     })
 }
 
-fn steam_auth(ctx: &Ctx) -> Option<(String, String)> {
+pub(crate) fn steam_auth(ctx: &Ctx) -> Option<(String, String)> {
     let t = ctx.db.secret("steam")?.s("/token");
     let id = platforms::jwt_claims(&t).s("/sub");
     (!id.is_empty()).then_some((t, id))
@@ -167,6 +173,19 @@ pub fn game_achievements(ctx: &Ctx, id: &str) -> Result<Vec<Value>> {
     }).collect())
 }
 
+pub fn family_now(ctx: &Ctx, id: &str) -> Result<Value> {
+    let (tok, me) = steam_auth(ctx).context("Verbinde zuerst dein Steam-Konto")?;
+    let l = store::cached_for(ctx, "family_now", 60, 60, || Ok(json!(persons(ctx, &tok, &ctx.db.kv::<Vec<String>>("steam_family").unwrap_or_default())?)))?;
+    Ok(json!(l.arr("").iter().filter(|p| p.s("/app") == id && p.s("/id") != me).map(|p| p["name"].clone()).collect::<Vec<_>>()))
+}
+
+pub fn players(ctx: &Ctx, id: &str) -> Result<Value> {
+    store::cached_for(ctx, &format!("players_{id}"), 300, 300, || {
+        let v = json_unless(ctx.http.get(&format!("{API}/ISteamUserStats/GetNumberOfCurrentPlayers/v1/")).query(&[("appid", id)]), &[404])?;
+        Ok(v.map(|v| v.at("/response/player_count").clone()).unwrap_or_default())
+    })
+}
+
 fn avatar_hash(s: &str) -> String {
     use base64::Engine;
     if s.len() == 40 && s.chars().all(|c| c.is_ascii_hexdigit()) {
@@ -179,7 +198,7 @@ fn avatar_hash(s: &str) -> String {
         String::new()
     }
 }
-fn persons(ctx: &Ctx, tok: &str, ids: &[String]) -> Result<Vec<Value>> {
+pub(crate) fn persons(ctx: &Ctx, tok: &str, ids: &[String]) -> Result<Vec<Value>> {
     let mut out = vec![];
     for part in ids.chunks(100) {
         let mut q = vec![("access_token".to_string(), tok.to_string())];
@@ -191,27 +210,108 @@ fn persons(ctx: &Ctx, tok: &str, ids: &[String]) -> Result<Vec<Value>> {
             let avatar = if h.chars().all(|c| c == '0') { "fef49e7fa7e1997310d705b2a6158ff8dc1cdfeb".into() } else { h };
             out.push(json!({
                 "id": p["steamid"], "name": p["persona_name"], "avatar": format!("https://avatars.steamstatic.com/{avatar}_full.jpg"),
-                "playing": a.at("/private_data/game_extra_info"), "online": a.at("/private_data/persona_state").as_i64().unwrap_or(0) > 0
+                "playing": a.at("/private_data/game_extra_info"), "app": a.s("/private_data/game_id"), "online": a.at("/private_data/persona_state").as_i64().unwrap_or(0) > 0,
+                "state": a.at("/private_data/persona_state"), "seen": a.at("/private_data/last_seen_online")
             }));
         }
     }
     Ok(out)
 }
+fn friend_ids(ctx: &Ctx, tok: &str) -> Result<Vec<String>> {
+    let v = json(ctx.http.get(&format!("{API}/IFriendsListService/GetFriendsList/v1/")).query(&[("access_token", tok)]))?;
+    let l = v.arr("/response/friendslist/friends").iter().filter(|f| f["efriendrelationship"].as_i64() == Some(3));
+    Ok(l.map(|f| f.s("/ulfriendid")).filter(|s| !s.is_empty()).collect())
+}
+pub fn steam_friends(ctx: &Ctx) -> Result<Option<Vec<Friend>>> {
+    let Some((tok, _)) = steam_auth(ctx) else { return Ok(None) };
+    let known =
+        platforms::known_friends(ctx, "steam", 1800, || Ok(friend_ids(ctx, &tok)?.into_iter().map(|id| Friend { id, ..Default::default() }).collect()))?;
+    let ids: Vec<String> = known.into_iter().map(|f| f.id).collect();
+    let text = |v: &Value| v.as_str().map(str::to_string).filter(|s| !s.is_empty());
+    let l = persons(ctx, &tok, &ids)?;
+    Ok(Some(
+        l.iter()
+            .map(|p| Friend {
+                id: p.s("/id"),
+                name: p.s("/name"),
+                avatar: text(&p["avatar"]),
+                state: Some(match p["state"].as_i64().unwrap_or(0) {
+                    0 | 7 => "offline",
+                    2..=4 => "away",
+                    _ => "online",
+                }),
+                game: text(&p["playing"]),
+                seen: p["seen"].as_i64().filter(|t| *t > 0),
+                ..Default::default()
+            })
+            .collect(),
+    ))
+}
 pub fn friends(ctx: &Ctx) -> Result<Value> {
     let (tok, _) = steam_auth(ctx).context("Verbinde zuerst dein Steam-Konto")?;
-    store::cached(ctx, "mates", 600, || {
-        let v = json(ctx.http.get(&format!("{API}/IFriendsListService/GetFriendsList/v1/")).query(&[("access_token", &tok)]))?;
-        let ids: Vec<String> = v
-            .arr("/response/friendslist/friends")
-            .iter()
-            .filter(|f| f["efriendrelationship"].as_i64() == Some(3))
-            .map(|f| f.s("/ulfriendid"))
-            .filter(|s| !s.is_empty())
-            .collect();
+    store::cached_for(ctx, "mates", 600, 3600, || {
+        let ids = friend_ids(ctx, &tok)?;
         let mut l = persons(ctx, &tok, &ids)?;
         l.sort_by_key(|p| (p["online"] != true, p.s("/name").to_lowercase()));
         Ok(json!(l))
     })
+}
+
+pub fn replay(ctx: &Ctx) -> Result<Value> {
+    let Some((tok, id)) = steam_auth(ctx) else { return Ok(json!({"years": {}, "names": {}})) };
+    let this = sys::date(sys::now() / 86400).0;
+    let year = |y: i64| -> Result<Value> {
+        let key = format!("replay_{id}_{y}");
+        let age = |v: &Value| if v["g"].as_array().is_some_and(|g| !g.is_empty()) && y < this { 60 } else { 1 } * 86400;
+        if let Some(v) = ctx.db.cached(&key, 60 * 86400).filter(|v| ctx.db.cached(&key, age(v)).is_some()) {
+            return Ok(v);
+        }
+        let ask = |again: &str| {
+            let r = ctx.http.get(&format!("{API}/ISaleFeatureService/GetUserYearInReview/v1/"));
+            json(r.query(&[("access_token", tok.as_str()), ("steamid", &id), ("year", &y.to_string()), ("force_regenerate", again)]))
+        };
+        let mut v = ask("false")?;
+        if v.arr("/response/stats/playtime_stats/months").is_empty() && y < this {
+            v = ask("true").unwrap_or(v)
+        }
+        let s = v.at("/response/stats/playtime_stats");
+        let trial = |id: &Value| s.arr("/game_summary").iter().any(|g| g["appid"] == *id && (g["demo"] == true || g["playtest"] == true));
+        let mut g = vec![];
+        for m in s.arr("/months") {
+            let Some(at) = m["rtime_month"].as_i64().map(|t| sys::date((t + 36 * 3600) / 86400)).filter(|m| m.0 == y) else { continue };
+            for a in m.arr("/appid").iter().filter(|a| !trial(&a["appid"])) {
+                if let (id, Some(secs)) = (a.s("/appid"), a.at("/stats/total_playtime_seconds").as_i64().filter(|n| *n > 0)) {
+                    g.push(json!([id, at.1, secs]))
+                }
+            }
+        }
+        let v = json!({"g": g, "streak": s.at("/playtime_streak/longest_consecutive_days")});
+        ctx.db.cache(&key, &v);
+        Ok(v)
+    };
+    let mut years = serde_json::Map::new();
+    let (mut last, mut miss) = (None, vec![]);
+    for y in 2022..=this {
+        match year(y) {
+            Ok(v) if !v.arr("/g").is_empty() => drop(years.insert(y.to_string(), v)),
+            Ok(_) => {}
+            Err(e) => {
+                last = Some(e);
+                miss.push(y)
+            }
+        }
+    }
+    if let Some(e) = last.filter(|_| years.is_empty()) {
+        return Err(e);
+    }
+    let own: HashSet<String> = ctx.db.entries()?.into_iter().filter(|e| e.platform == "steam").map(|e| e.id).collect();
+    let ids: HashSet<String> = years.values().flat_map(|v| v.arr("/g")).map(|g| g.s("/0")).filter(|i| !own.contains(i)).collect();
+    let mut ids: Vec<String> = ids.into_iter().collect();
+    ids.sort();
+    let names = steam_api::remember(ctx, "replay_names", &ids, json!({}), Value::Null, |i| i["name"].clone());
+    Ok(
+        json!({"years": years, "miss": miss, "names": ids.iter().filter_map(|i| Some((i.clone(), names.get(i)?.clone()))).filter(|n| n.1.is_string()).collect::<serde_json::Map<_, _>>()}),
+    )
 }
 
 pub fn friend_games(ctx: &Ctx, id: &str) -> Result<Value> {
@@ -248,6 +348,7 @@ pub fn buying(ctx: &Ctx, a: &Value) -> Result<()> {
     if t.is_empty() {
         return Ok(());
     }
+    let _edit = ctx.db.edit();
     let mut l: BTreeMap<String, Value> = ctx.db.kv("buying").unwrap_or_default();
     l.retain(|_, v| v["at"].as_i64() > Some(sys::now() - 14 * 86400));
     l.insert(norm(&t), json!({"at": sys::now(), "amount": p, "currency": a["currency"]}));
@@ -259,8 +360,8 @@ pub fn settle(ctx: &Ctx, old: &[Entry], new: &[Entry]) -> Result<()> {
     if l.is_empty() || old.is_empty() {
         return Ok(());
     }
-    let had: HashSet<String> = old.iter().map(|e| norm(&e.title)).collect();
-    for (k, title) in new.iter().map(|e| (norm(&e.title), &e.title)).filter(|e| !had.contains(&e.0)) {
+    let had: HashSet<String> = old.iter().filter(|e| !e.lent()).map(|e| norm(&e.title)).collect();
+    for (k, title) in new.iter().filter(|e| !e.lent()).map(|e| (norm(&e.title), &e.title)).filter(|e| !had.contains(&e.0)) {
         if let Some(b) = l.remove(&k) {
             purchases::bought(ctx, &k, title, &b)?
         }

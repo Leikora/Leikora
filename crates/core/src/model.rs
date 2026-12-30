@@ -28,6 +28,12 @@ pub struct Entry {
     pub extra: Value,
 }
 
+impl Entry {
+    pub fn lent(&self) -> bool {
+        self.extra["family"].is_array()
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Action {

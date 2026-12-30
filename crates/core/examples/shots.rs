@@ -51,6 +51,7 @@ fn shop(ctx: &Ctx, m: &str, a: &Value) -> Option<Value> {
         "radar" => Ok(radar::states(ctx, &list("ids"))),
         "store_tags" => Ok(store::tags_of(ctx, &list("ids"))),
         "calendar" => Ok(json!([])),
+        "replay" => Ok(json!({"years": {}, "names": {}})),
         _ => return None,
     };
     Some(v.map_or_else(|e| json!({"err": format!("{e:#}")}), |v| json!({"ok": v})))
@@ -60,8 +61,7 @@ fn page(url: &str, at: i64) -> String {
     let html = std::fs::read_to_string("ui/index.html").unwrap_or_default();
     let at = if param(url) == "store" { leikora_core::sys::now() } else { at };
     let clock = format!("<script>(()=>{{const O=Date,d={at}000-O.now();window.Date=class extends O{{constructor(...a){{a.length?super(...a):super(O.now()+d)}}static now(){{return O.now()+d}}}}}})()</script></head>");
-    let drive =
-        format!("<script>(()=>{{const t=setInterval(()=>{{if(!document.querySelector('.card'))return;clearInterval(t);{step}}},100)}})()</script></body>");
+    let drive = format!("<script>(()=>{{const t=setInterval(()=>{{if(!document.querySelector('.card'))return;clearInterval(t);{step};let n=0;const w=setInterval(()=>{{if(document.querySelector('#main .loading')){{n=0;return}}if(++n<10)return;clearInterval(w);fetch('/api',{{method:'POST',body:JSON.stringify({{method:'bild_da'}})}})}},100)}},100)}})()</script></body>");
     html.replacen("</head>", &clock, 1).replacen("</body>", &drive, 1)
 }
 
@@ -77,11 +77,12 @@ pub fn take() -> Res<()> {
     let server = Arc::new(tiny_http::Server::http("127.0.0.1:0").map_err(|e| e.to_string())?);
     let port = server.server_addr().to_ip().ok_or("Kein Port")?.port();
     let mute: Arc<std::sync::Mutex<std::collections::BTreeSet<String>>> = Default::default();
-    let lost = Arc::new(AtomicBool::new(false));
+    let (lost, whole) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicBool::new(false)));
     let (good, bad, end) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)), Arc::new(AtomicBool::new(false)));
     let known: Arc<std::sync::Mutex<std::collections::HashMap<String, Option<(String, Vec<u8>)>>>> = Default::default();
     let threads: Vec<_> = (0..12)
         .map(|_| {
+            let whole = whole.clone();
             let (mute, ctx, lost, server, http, data, good, bad, end, known) =
                 (mute.clone(), ctx.clone(), lost.clone(), server.clone(), http.clone(), data.clone(), good.clone(), bad.clone(), end.clone(), known.clone());
             std::thread::spawn(move || {
@@ -108,6 +109,7 @@ pub fn take() -> Res<()> {
                             let _ = r.as_reader().read_to_string(&mut b);
                             let q: Value = serde_json::from_str(&b).unwrap_or_default();
                             let m = q["method"].as_str().unwrap_or("");
+                            whole.fetch_or(m == "bild_da", SeqCst);
                             if let Some(v) = shop(&ctx, m, &q["args"]) {
                                 if v["err"].is_string() && ["store_home", "gems"].contains(&m) {
                                     lost.store(true, SeqCst)
@@ -124,10 +126,12 @@ pub fn take() -> Res<()> {
                                     .unwrap_or(Value::Null),
                                 "state" => {
                                     let (mut s, mute) = (data["api"][m].clone(), mute.lock().unwrap());
-                                    for p in s["platforms"].as_array_mut().into_iter().flatten().filter(|p| p["id"].as_str().is_some_and(|i| mute.contains(i))) {
+                                    for p in s["platforms"].as_array_mut().into_iter().flatten().filter(|p| p["id"].as_str().is_some_and(|i| mute.contains(i)))
+                                    {
                                         p["shown"] = json!(false)
                                     }
                                     s["settings"]["dealers_off"] = json!(*mute);
+                                    s["settings"]["news_seen"] = s["version"].clone();
                                     s
                                 }
                                 _ => data["api"][m].clone(),
@@ -195,7 +199,11 @@ pub fn take() -> Res<()> {
             }
             continue;
         }
-        if !(0..3).any(|_| shoot()) {
+        let done = || {
+            whole.store(false, SeqCst);
+            shoot() && whole.load(SeqCst)
+        };
+        if !(0..3).any(|_| done()) {
             result = Err(format!("„{title}“ hat nicht geklappt").into());
             break;
         }

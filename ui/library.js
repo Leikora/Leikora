@@ -13,6 +13,7 @@ const colorOf = g => ({ '--c': `color-mix(in srgb, ${P(g.entries[0].platform).co
 
 function filtered() {
   const q = norm(F.q || ' '),
+    fits = viewTest(F.view),
     l = S.lib.filter(
       g =>
         (F.only === 'hidden' ? g.hidden : !g.hidden) &&
@@ -20,7 +21,7 @@ function filtered() {
         (!F.plat || g.entries.some(e => e.platform === F.plat)) &&
         (F.only !== 'installed' || g.installed) &&
         (F.only !== 'dupes' || g.entries.length > 1) &&
-        inView(g, F.view)
+        fits(g)
     );
   const by = {
     last: (a, b) => b.last - a.last,
@@ -183,17 +184,21 @@ function library(main, key, top) {
     drawMarks();
   };
   const markMode = on => {
+    if (!on && S.stale) {
+      MARK.on = null;
+      return again();
+    }
     MARK.on = on ? new Set() : null;
     from_ = null;
     draw();
   };
-  const all_ = guard(async (args, text) => {
+  const all_ = async (args, text) => {
     const keys = [...MARK.on];
     await api('meta_many', { keys, ...args });
     await loadLib();
     draw();
     toast(T(`${games_(keys.length)}: ${text}`, X`${games_(keys.length)}: ${text}`));
-  });
+  };
   const drawMarks = () => {
     marks.hidden = !MARK.on;
     const b = $('#pickbtn');
@@ -459,7 +464,7 @@ const act = guard(async (g, e, action) => {
 function gameDialog(e) {
   const f = e ? { id: e.id, title: e.title, exe: e.exe || '', args: e.extra?.args || '', cover: e.cover || '' } : {},
     field = (k, t, p) => h('label', {}, t, h('input', { placeholder: p || '', value: f[k] || '', oninput: e => (f[k] = e.target.value.trim()) }));
-  const exe = field('exe', T('Programm (.exe)', 'Program (.exe)'), 'D:\\Spiele\\…\\spiel.exe');
+  const exe = field('exe', T('Programm (.exe)', 'Program (.exe)'), 'D:\\Games\\…\\game.exe');
   if (TAURI)
     exe.append(
       h(
@@ -530,6 +535,7 @@ const AUTO = () => ({
   perfect: [T('Alle Erfolge', 'All achievements'), g => g.ach?.some(a => a.got === a.all)],
   season: [SEASON()[0], g => !!g.facts?.t?.some(t => SEASON()[1].slice(0, 3).includes(t))],
   disc: [T('Auf Disc', 'On disc'), g => g.entries.some(isDisc)],
+  family: [T('Aus der Steam-Familie', 'From your Steam family'), g => g.entries.some(famOf)],
   fresh: [T('Neu in der Bibliothek', 'New in the library'), g => S.added?.get(g.key) > now() - 60 * 86400],
 });
 const ruleFits = (r, g) =>
@@ -541,13 +547,15 @@ const ruleFits = (r, g) =>
   (!r.rating || g.rating >= r.rating) &&
   (!r.installed || g.installed);
 
-function inView(g, v) {
-  if (!v) return true;
-  const [k, id] = [v[0], v.slice(2)];
-  if (k === 's') return statusOf(g) === id;
-  if (k === 'a') return !!AUTO()[id]?.[1](g);
+function viewTest(v) {
+  const [k, id] = [v?.[0], v?.slice(2)];
+  if (k === 's') return g => statusOf(g) === id;
+  if (k === 'a') return AUTO()[id]?.[1] || (() => false);
   const l = S.lists.find(l => l.id === id);
-  return !l || (l.rule ? ruleFits(l.rule, g) : l.keys.includes(g.key));
+  if (!l) return () => true;
+  if (l.rule) return g => ruleFits(l.rule, g);
+  const keys = new Set(l.keys);
+  return g => keys.has(g.key);
 }
 const saveLists = async l => {
   S.lists = await api('lists_set', { lists: l });
@@ -679,7 +687,8 @@ function editList(l, done) {
 }
 
 function listSelect(changed) {
-  const n = v => S.lib.filter(g => !g.hidden && inView(g, v)).length,
+  const all = S.lib.filter(g => !g.hidden),
+    n = v => all.filter(viewTest(v)).length,
     o = (v, t) => h('option', { value: v, selected: F.view === v }, `${t} (${n(v)})`),
     grp = (t, k) => (k.length ? h('optgroup', { label: t }, k) : null);
   const pen = h(

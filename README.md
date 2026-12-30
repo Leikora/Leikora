@@ -74,7 +74,7 @@ Leikora puts them together. It shows everything you own in one place, starts it 
 - Price alerts, and notes about sales, releases and new demos.
 
 ### Your gaming life
-- Playtimes from the platforms, plus the time Leikora measures itself.
+- Playtimes from the platforms, plus the time Leikora measures itself, with idle time kept apart.
 - Statistics, records, a calendar of the year and “On this day”.
 - Achievements from six platforms, a weekly goal and the ones you almost have.
 - Spending: import your purchases, see cost per hour and what you bought but never played.
@@ -82,6 +82,7 @@ Leikora puts them together. It shows everything you own in one place, starts it 
 - A yearly review as a picture, sized for posts, stories or Discord.
 
 ### Playing
+- **Friends list** as a sidebar: friends from Steam, Xbox, PlayStation, Epic, GOG, EA and Ubisoft in one place, with who is online and what they are playing where the platform tells it. Link the accounts of one person and get a notification when they come online.
 - **Sofa mode**: the entire app with a controller, at a size made for the television, with its own on-screen keyboard.
 - Emulators are found automatically. Regions, revisions and discs of a game become one entry.
 - Launch profiles per game: programs to start along, display and volume.
@@ -113,7 +114,7 @@ Leikora puts them together. It shows everything you own in one place, starts it 
 | Rockstar, HoYoPlay, Wargaming, Paradox, Minecraft | ✓ | | | | | |
 | Emulators | from your game folders | | | | | |
 
-Leikora also measures playtime itself for everything you start on your PC.
+Leikora also measures playtime itself, no matter whether you start a game from Leikora, its launcher or the desktop. It has to be running for that, the notification area is enough. Emulators count when you start them from Leikora.
 
 An info symbol next to each platform in the app says what Leikora can do with it. The collection of Xbox covers games you bought or played, that of PlayStation the PS4 and PS5 games you played, and that of Nintendo digital purchases and cartridges you played.
 
@@ -147,7 +148,7 @@ To uninstall, use the Windows settings. Your data stays in `%LOCALAPPDATA%\Leiko
 1. A setup assistant asks for your name, your platforms and the shops you want to see.
 2. Choose **Connect** for a platform and sign in on its own website, in a window Leikora opens. Installed games appear without signing in.
 3. Covers, genres and playtimes follow over the next minutes.
-4. A short tour shows the most important places. You can repeat it under Settings, General.
+4. A short tour shows the most important places. You can repeat it under Settings, About and help.
 
 ## Privacy and security
 
@@ -163,7 +164,7 @@ To uninstall, use the Windows settings. Your data stays in `%LOCALAPPDATA%\Leiko
 
 German, English, French, Spanish, Italian, Brazilian Portuguese, Polish, Dutch, Czech, Turkish, Russian, Ukrainian, Japanese, Korean, Simplified Chinese, Arabic and Hebrew, the last two with a mirrored layout. Leikora starts in the language of Windows, or in English if it does not know it.
 
-The translations were made with AI, and native speakers have not checked them yet. If something sounds wrong, choose Settings, General, “Improve the translation”, click the text and write a better one. It opens as a prepared issue on GitHub.
+The translations were made with AI, and native speakers have not checked them yet. If something sounds wrong, choose Settings, About and help, “Improve the translation”, click the text and write a better one. It opens as a prepared issue on GitHub.
 
 Your country decides which shops appear and which prices apply. More than 200 countries are supported.
 

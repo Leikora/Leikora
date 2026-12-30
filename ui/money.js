@@ -20,6 +20,19 @@ const SKIPPED = {
 const buys_ = n => N(n, 'Kauf', 'Käufe', 'purchase', 'purchases');
 const ordersIn = cur =>
   S.orders.map(o => ((o.currency || cur) === cur ? o : { ...o, amount: worth(o.amount, o.currency), currency: cur, was: o })).filter(o => o.amount != null);
+const unpriced = () => {
+  const n = S.orders.filter(o => worth(o.amount, o.currency) == null).length;
+  return n
+    ? h(
+        'p.note',
+        { role: 'status' },
+        T(
+          `Fehlt in den Summen: ${buys_(n)}. Für die Währung gibt es gerade keinen Wechselkurs.`,
+          X`Missing from the totals: ${buys_(n)}. There is no exchange rate for the currency right now.`
+        )
+      )
+    : '';
+};
 const gratis = o => o.amount === 0;
 const curOf = () => S.set.currency || 'EUR';
 const byKey = k => S.lib.find(g => g.key === k);
@@ -144,11 +157,11 @@ function editOrder(o, done = reload) {
       ? T('Was hast du gekauft?', 'What did you buy?')
       : T('Name des Bundles oder Kaufs', 'Name of the bundle or purchase');
     const m = merged(),
-      have = m.reduce((a, x) => a + x.amount, 0);
+      have = m.reduce((a, x) => a + (worth(x.amount, x.currency) ?? 0), 0);
     note.textContent = m.length
       ? T(
-          `Schon einzeln eingetragen: ${buys_(m.length)} für zusammen ${amount(have, cur)}. Das geht in diesem Kauf auf.`,
-          X`Already listed separately: ${buys_(m.length)} for ${amount(have, cur)} in total. That becomes part of this purchase.`
+          `Schon einzeln eingetragen: ${buys_(m.length)} für zusammen ${amount(have, curOf())}. Das geht in diesem Kauf auf.`,
+          X`Already listed separately: ${buys_(m.length)} for ${amount(have, curOf())} in total. That becomes part of this purchase.`
         )
       : keys.length > 1 && !ingame.checked
         ? T(
@@ -262,10 +275,12 @@ function buyPreview(v) {
     if (!l.length) return (line.textContent = T('Keine neuen Käufe, aber aktivierte Keys.', 'No new purchases, but activated keys.'));
     if (!l.some(o => !gratis(o)))
       return (line.textContent = T(`${games_(free)} kostenlos. Schalte aus, was nicht passt.`, X`${games_(free)} for free. Turn off what is wrong.`));
-    const sum = amount(
-      on.filter(o => o.currency === cur).reduce((a, o) => a + o.amount, 0),
-      cur
-    );
+    const sum =
+      (on.some(o => o.currency !== cur) ? '≈ ' : '') +
+      amount(
+        on.reduce((a, o) => a + (worth(o.amount, o.currency) ?? 0), 0),
+        cur
+      );
     line.textContent = [
       T(`${buys_(on.length)} für zusammen ${sum}.`, X`${buys_(on.length)} for ${sum} in total.`),
       free ? T(`Dazu ${games_(free)} kostenlos.`, X`Plus ${games_(free)} for free.`) : '',
@@ -604,6 +619,7 @@ function pMoney(box, d) {
       'section.psec',
       {},
       h('div.sect', {}, h('h2', {}, T(`Dein Jahr ${Y}`, X`Your ${Y}`)), h('div.wtools', {}, getBtn, setBud, addBtn)),
+      unpriced(),
       bud
         ? h(
             'div.budget',
@@ -824,7 +840,6 @@ function pMoney(box, d) {
                       'div.minis.one',
                       {},
                       per
-
                         .slice(5)
                         .slice(-5)
                         .reverse()

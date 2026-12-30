@@ -21,7 +21,7 @@ function bundle(main, _, top) {
         out.replaceChildren(h('p.loading', {}, T('Prüfe das Bundle …', 'Checking the bundle …')));
         try {
           BU.r = await api('bundle', { text: text.value });
-          BU.price = BU.r.price ?? '';
+          BU.price = BU.r.price == null ? '' : Math.round((worth(BU.r.price, BU.r.currency) ?? BU.r.price) * 100) / 100;
         } catch (e) {
           BU.r = null;
           out.replaceChildren();
@@ -37,11 +37,11 @@ function bundle(main, _, top) {
   const draw = () => {
     const r = BU.r;
     if (!r) return;
-    const own = i => owned(i.title) || (i.steam && S.lib.find(g => g.entries.some(e => e.platform === 'steam' && e.id === i.steam))),
+    const own = i => owned(i.title) || (i.steam && S.lib.find(g => g.entries.some(e => e.platform === 'steam' && !famOf(e) && e.id === i.steam))),
       mineL = r.items.filter(own),
       rest = r.items.filter(i => !own(i)),
-      sum = k => rest.reduce((a, i) => a + (i[k] ?? 0), 0),
-      cur = r.currency,
+      cur = curOf(),
+      sum = k => rest.reduce((a, i) => a + (worth(i[k], i.currency) ?? 0), 0),
       unk = rest.filter(i => i.price == null).length,
       verdict = h('p.lead');
     const say = () => {
@@ -88,7 +88,7 @@ function bundle(main, _, top) {
               'span.muted',
               {},
               g
-                ? T('Hast du auf ', 'You own it on ') + [...new Set(g.entries.map(e => P(e.platform).name))].join(', ')
+                ? T('Hast du auf ', 'You own it on ') + [...new Set(g.entries.filter(e => !e.extra?.pass).map(e => P(e.platform).name))].join(', ')
                 : passOf(i.title).length
                   ? T('Im ', 'On ') + passOf(i.title).join(', ')
                   : S.wish.some(w => w.key === norm(i.title))

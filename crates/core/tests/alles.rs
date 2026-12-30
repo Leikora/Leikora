@@ -383,6 +383,9 @@ fn persoenliches() {
     let f = ask("friends", json!({}));
     assert_eq!(f.as_array().unwrap().iter().map(|x| x.s("/name")).collect::<Vec<_>>(), ["Jule_HH", "Mirko", "nachtfalter"]);
     assert_eq!(ask("friend_games", json!({"id": "801"}))["1006"], 4100);
+    let r = ask("replay", json!({}));
+    assert_eq!(r["years"], json!({"2024": {"streak": 9, "g": [["1002", 1, 7200], ["1006", 1, 36000], ["1006", 6, 1800], ["9100", 6, 90000]]}}));
+    assert_eq!(r["names"], json!({"9100": "Leihschiff"}));
     assert!(ask("friend_games", json!({"id": "803"})).is_null());
     assert_eq!((ask("me", json!({})).s("/name"), ask("me", json!({}))["level"].as_i64()), ("Scarala".into(), Some(27)));
     let _ = e.call("buy", json!({"url": "https://www.gog.com/de/game/x", "title": "Leuchtfeuer", "price": 9.99, "currency": "EUR"}));
@@ -462,6 +465,12 @@ fn persoenliches() {
     assert!(m.contains("kauf-diagnose.txt") && e.dir.join("kauf-diagnose.txt").is_file(), "{m}");
     let p = ask("store_pool", json!({"shop": "steam"}));
     assert!(p.as_array().unwrap().iter().all(|i| i["t"].as_array().is_some_and(|t| !t.is_empty())) && !p.as_array().unwrap().is_empty(), "{p}");
+    assert_eq!(ask("store_pool", json!({"shop": "fanatical", "kept": true})), Value::Null, "ohne gespeicherten Stand kommt nichts und nichts wird geladen");
+    e.ctx.db.age_cache(5 * 86400);
+    assert_eq!(ask("store_pool", json!({"shop": "steam", "kept": true})), p, "ein alter Stand kommt sofort");
+    assert!(e.ctx.db.cached("shop_tags", 86400).is_none(), "dabei wird nichts erneuert");
+    e.ctx.db.age_cache(5 * 86400);
+    assert_eq!(ask("store_pool", json!({"shop": "steam", "kept": true})), Value::Null, "nach einer Woche ist er zu alt");
     assert!(ask("store_pool", json!({"shop": "epic"})).as_array().unwrap().iter().any(|i| i["t"].is_array()));
     assert_eq!(
         (ask("open_store", json!({"platform": "steam"}))["in"].clone(), ask("open_store", json!({"platform": "gog"}))["in"].clone()),
@@ -1470,4 +1479,143 @@ fn neue_ideen() {
     let s = of().into_iter().find(|x| x.title == "Sturmsee").unwrap();
     assert!(list(&s).contains("(USA) (Disc 2)") && s.extra["edition"] == "usa");
     let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
+fn freunde_aller_plattformen() {
+    use std::sync::atomic::Ordering::SeqCst;
+    let d = folder("leikora-freunde");
+    let (e, _) = mock::engine(&d);
+    let ask = |m: &str, a: Value| e.call(m, a).unwrap_or_else(|x| panic!("{m}: {x:#}"));
+    assert_eq!(ask("mates", json!({}))["from"], json!([]));
+    for p in ["steam", "epic", "gog", "ea", "playstation"] {
+        ask("login", json!({"platform": p}));
+    }
+    ask("login_code_poll", json!({"platform": "xbox", "device": "dev"}));
+    e.ctx.db.set_secret("ubisoft", &json!({"ticket": "t", "session": "s", "user": "u1", "until": leikora_core::sys::now() + 9000})).unwrap();
+    e.ctx.db.set_kv("connected_ubisoft", &true).unwrap();
+    let of = |p: &str, fresh: bool| ask("mates", json!({"platform": p, "fresh": fresh}));
+    let rows = |v: &Value| v.arr("/list").iter().map(|f| format!("{}|{}|{}", f.s("/name"), f.s("/state"), f.s("/game"))).collect::<Vec<_>>();
+    for (p, want) in [
+        ("steam", vec!["Mirko|offline|", "Jule_HH|online|Runen & Ruinen", "nachtfalter|offline|"]),
+        ("xbox", vec!["Mirko#1204|online|Synthwave Racer - Nachtfahrt", "Fjordkatze|away|", "Tide 09|offline|"]),
+        ("playstation", vec!["jule-hh|offline|", "Kapitaen_Tom|online|Moorgeister"]),
+        ("epic", vec!["Leuchtturmwart|online|Runen & Ruinen", "Sandbank|away|", "Boje_7|offline|"]),
+        ("gog", vec!["Hafenkind|online|", "Ebbe|offline|"]),
+        ("ea", vec!["Salzwiese||", "Strandgut||"]),
+        ("ubisoft", vec!["Deichgraf|away|", "Windstille|offline|"]),
+    ] {
+        let mut got = of(p, false);
+        assert!(got["error"].is_null(), "{p}: {got}");
+        assert_eq!(rows(&got), want, "{p}");
+        got["at"] = json!(5);
+        assert_ne!(of(p, false)["at"], got["at"]);
+    }
+    assert_eq!(ask("mates", json!({})).arr("/from").len(), 7);
+    assert!(e.call("mates", json!({"platform": "nintendo"})).is_err());
+
+    let back = |by: i64| {
+        let mut v = e.ctx.db.cached("mates_xbox", i64::MAX).unwrap();
+        v["at"] = json!(leikora_core::sys::now() - by);
+        e.ctx.db.cache("mates_xbox", &v)
+    };
+    let news = || ask("notices", json!({})).as_array().unwrap().iter().filter(|n| n["kind"] == "mate").count();
+    ask("mate_link", json!({"ids": ["steam:801", "xbox:71"], "on": true}));
+    let v = ask("mate_watch", json!({"ids": ["steam:801", "xbox:71"], "on": true}));
+    assert_eq!((v["links"].clone(), v["watch"].as_array().unwrap().len()), (json!([["steam:801", "xbox:71"]]), 2));
+    mock::MATES.store(2, SeqCst);
+    back(60);
+    assert_eq!(rows(&of("xbox", false))[0], "Mirko#1204|offline|");
+    assert_eq!(news(), 0);
+    mock::MATES.store(0, SeqCst);
+    back(60);
+    of("xbox", false);
+    assert_eq!(news(), 1, "kommt online");
+    back(60);
+    of("xbox", false);
+    assert_eq!(news(), 1, "bleibt online");
+    mock::MATES.store(1, SeqCst);
+    back(60);
+    let v = of("xbox", false);
+    assert!(v["error"].is_string() && rows(&v) == ["Mirko#1204||", "Fjordkatze||", "Tide 09||"], "{v}");
+    mock::MATES.store(0, SeqCst);
+    back(60);
+    assert!(of("xbox", false)["error"].is_string(), "nach einem Fehler erst später wieder");
+    back(700);
+    assert!(of("xbox", false)["error"].is_null());
+    assert_eq!(news(), 1);
+    assert_eq!(ask("mate_link", json!({"ids": ["xbox:71"], "on": false}))["links"], json!([]));
+    assert!(e.call("mate_open", json!({"platform": "steam", "id": "1/../x"})).is_err());
+    ask("logout", json!({"platform": "xbox"}));
+    assert!(e.ctx.db.cached("mates_xbox", i64::MAX).is_none() && e.ctx.db.secret("xbox_session").is_none());
+    assert_eq!(ask("mates", json!({})).arr("/from").len(), 6);
+}
+
+#[test]
+fn steam_familie() {
+    use std::sync::atomic::Ordering::SeqCst;
+    let _allein = mock::alone();
+    let d = folder("leikora-familie");
+    let (e, _) = mock::engine(&d);
+    let ask = |m: &str, a: Value| e.call(m, a).unwrap_or_else(|x| panic!("{m}: {x:#}"));
+    let of = |k: &str| ask("library", json!({})).as_array().unwrap().iter().find(|g| g["key"] == k).cloned();
+    let share = |n| {
+        mock::FAMILY.store(n, SeqCst);
+        ask("sync", json!({"platform": "steam"}))
+    };
+    ask("login", json!({"platform": "steam"}));
+    share(0);
+    let own = ask("library", json!({})).as_array().unwrap().len();
+    assert!(of("gleis 9").is_none());
+    let added = ask("activity", json!({})).arr("/added").len();
+    share(1);
+    let g = of("gleis 9").unwrap();
+    let x = &g["entries"][0];
+    assert_eq!((g["minutes"].as_u64(), g["last"].as_i64(), x["extra"]["family"].clone()), (Some(125), Some(1_780_000_000), json!(["Mirko"])));
+    assert_eq!((x["installed"].clone(), x["extra"]["copies"].clone()), (json!(false), json!(1)));
+    assert!(of("nordwind chroniken").unwrap()["entries"].as_array().unwrap().iter().all(|e| e["extra"]["family"].is_null()), "eigene Spiele bleiben eigene");
+    assert!(of("kellerkinder").is_none() && of("kellerkinder editor").is_none(), "nur freigegebene Spiele");
+    assert_eq!(ask("activity", json!({})).arr("/added").len(), added, "Geteiltes ist kein Neuzugang");
+    assert_eq!(ask("state", json!({}))["family"]["people"], 3);
+    assert_eq!((ask("family_now", json!({"id": "1012"})), ask("family_now", json!({"id": "1011"}))), (json!(["Jule_HH"]), json!([])));
+    assert_eq!((ask("players", json!({"id": "1001"})), ask("players", json!({"id": "1012"}))), (json!(48213), Value::Null));
+    let log = ask("activity", json!({})).arr("/log").len();
+    share(3);
+    assert_eq!(of("gleis 9").unwrap()["minutes"], 125, "ohne Spielzeiten von Steam bleiben die alten");
+    share(1);
+    assert_eq!(ask("activity", json!({})).arr("/log").len(), log, "und keine erfundene Sitzung");
+    share(2);
+    assert_eq!(of("gleis 9").unwrap()["minutes"], 125, "bei einer Störung bleibt der letzte Stand");
+    assert!(ask("state", json!({}))["family"]["error"].is_string());
+    share(1);
+    ask("settings", json!({"set": {"family": false}}));
+    share(1);
+    assert!(of("gleis 9").is_none());
+    assert!(ask("library", json!({})).as_array().unwrap().len() <= own);
+    ask("settings", json!({"set": {"family": true}}));
+    share(0);
+    assert!(of("gleis 9").is_none(), "nach dem Austritt verschwinden sie");
+    mock::FAMILY.store(0, SeqCst);
+}
+
+#[test]
+fn leerlauf_und_plattformzeit() {
+    let d = folder("leikora-leerlauf");
+    let (e, _) = mock::engine(&d);
+    let (db, t) = (&e.ctx.db, leikora_core::sys::now() - 9000);
+    let id = db.add_session("gleis 9", "gog", t, 3600).unwrap();
+    db.set_session(id, 3600, 1800).unwrap();
+    db.add_play("gleis 9", "gog", t + 5400, 90).unwrap();
+    let log = e.call("activity", json!({})).unwrap();
+    assert_eq!(log.arr("/log").len(), 1, "Leerlauf taucht nicht als zweite Sitzung auf: {log}");
+    let id = db.add_session("moor", "steam", t, 7200).unwrap();
+    db.set_session(id, 7200, 0).unwrap();
+    db.add_play("moor", "steam", t + 3600, 60).unwrap();
+    db.add_play("moor", "steam", t + 7200, 60).unwrap();
+    let log = e.call("activity", json!({})).unwrap();
+    assert_eq!(log.arr("/log").iter().filter(|l| l[0] == "moor").count(), 1, "Abgleich mitten im Spiel zählt nicht doppelt: {log}");
+    let now = leikora_core::sys::now();
+    e.call("alarm", json!({"at": now + 600, "snooze": true})).unwrap();
+    assert_eq!(e.call("alarm", json!({})).unwrap()["snooze"], now + 600);
+    assert!(e.call("alarm", json!({"off": true})).unwrap().is_null(), "Ausschalten beendet auch die Verlängerung");
 }

@@ -1,6 +1,6 @@
 use super::*;
 use crate::{
-    http::{enc, fine, json, send, AuthExpired, J},
+    http::{enc, fine, json, json_unless, send, AuthExpired, J},
     sys::now,
 };
 use serde_json::json;
@@ -12,6 +12,7 @@ const CLIENT: &str = "09515159-7237-4370-9b40-3806e67c0891";
 const BASIC: &str = "Basic MDk1MTUxNTktNzIzNy00MzcwLTliNDAtMzgwNmU2N2MwODkxOnVjUGprYTV0bnRCMktxc1A=";
 const REDIRECT: &str = "com.scee.psxandroid.scecompcall://redirect";
 const WISHLIST: &str = "1fa88dd6c70279e3d914f7ba535b2558a7e45821d030cb2a63a8e450963d12c3";
+const USERS: &str = "https://m.np.playstation.com/api/userProfile";
 const DRIVER: &str = r#"
 const S='https://ca.account.sony.com/api/v1/ssocookie';
 if(location.host==='ca.account.sony.com'){
@@ -26,7 +27,9 @@ fn token(ctx: &Ctx, form: &[(&str, &str)]) -> Result<String> {
         return Err(AuthExpired.into());
     }
     let v: Value = fine(r)?.json()?;
-    ctx.db.set_secret(
+    let save = if form.contains(&("grant_type", "refresh_token")) { crate::db::Db::renew_secret } else { crate::db::Db::set_secret };
+    save(
+        &ctx.db,
         "playstation",
         &json!({"access": v["access_token"], "refresh": v["refresh_token"], "until": now() + v["expires_in"].as_i64().unwrap_or(3600) - 120}),
     )?;
@@ -178,6 +181,43 @@ impl Connector for PlayStation {
             json!({"name": p["onlineId"], "avatar": p.arr("/avatars").last().map(|a| a.s("/url").replacen("http://", "https://", 1)), "level": t["trophyLevel"], "platinum": t.at("/earnedTrophies/platinum")}),
         )
     }
+    fn friends(&self, ctx: &Ctx) -> Result<Option<Vec<Friend>>> {
+        let Some(tok) = access(ctx)? else { return Ok(None) };
+        let ids = known_friends(ctx, "playstation", 1800, || {
+            let v = json(ctx.http.get(&format!("{USERS}/v1/internal/users/me/friends?limit=1000")).bearer_auth(&tok))?;
+            let Some(l) = v["friends"].as_array() else { bail!("PlayStation hat keine Freundesliste geschickt") };
+            Ok(l.iter().filter_map(|i| i.as_str()).map(|i| Friend { id: i.into(), ..Default::default() }).collect())
+        })?;
+        let person = |f: &Friend| {
+            let v = crate::store::cached(ctx, &format!("mates_playstation_{}", f.id), 7 * 86400, || {
+                let p = json(ctx.http.get(&format!("{USERS}/v1/internal/users/{}/profiles", f.id)).bearer_auth(&tok))?;
+                Ok(json!([p["onlineId"], p.arr("/avatars").last().map(|a| crate::store::https(a.s("/url")))]))
+            });
+            let v = v.unwrap_or_default();
+            Friend { name: v.s("/0"), avatar: v[1].as_str().map(str::to_string), ..f.clone() }
+        };
+        let mut l: Vec<Friend> = std::thread::scope(|t| {
+            let jobs: Vec<_> = ids.chunks(ids.len().div_ceil(4).max(1)).map(|c| t.spawn(|| c.iter().map(person).collect::<Vec<_>>())).collect();
+            jobs.into_iter().flat_map(|j| j.join().unwrap_or_default()).filter(|f| !f.name.is_empty()).collect()
+        });
+        for part in l.chunks_mut(100) {
+            let who = part.iter().map(|f| f.id.as_str()).collect::<Vec<_>>().join(",");
+            let r = ctx.http.get(&format!("{USERS}/v2/internal/users/basicPresences")).bearer_auth(&tok);
+            let r = r.query(&[("type", "primary"), ("accountIds", &who), ("platforms", "PS4,PS5,MOBILE_APP,PSPC"), ("withOwnGameTitleInfo", "true")]);
+            let Some(v) = json_unless(r, &[400, 403, 404])? else { continue };
+            for f in part {
+                let Some(p) = v.arr("/basicPresences").iter().find(|p| p.s("/accountId") == f.id) else { continue };
+                f.state = Some(match (p.s("/primaryPlatformInfo/onlineStatus").as_str(), p.s("/availability").as_str()) {
+                    ("online", _) => "online",
+                    (_, "availableToCommunicate") => "away",
+                    _ => "offline",
+                });
+                f.game = p.arr("/gameTitleInfoList").first().map(|g| g.s("/titleName")).filter(|g| !g.is_empty() && f.state == Some("online"));
+                f.seen = iso(&p.s("/primaryPlatformInfo/lastOnlineDate"));
+            }
+        }
+        Ok(Some(l))
+    }
     fn wishlist(&self, ctx: &Ctx) -> Result<Option<Vec<Value>>> {
         let Some(tok) = access(ctx)? else { return Ok(None) };
         let r = ctx.http.get("https://web.np.playstation.com/api/graphql/v1/op").bearer_auth(&tok).header("apollo-require-preflight", "true");
@@ -230,10 +270,10 @@ impl Connector for PlayStation {
         };
         token(ctx, &[("code", &code), ("redirect_uri", REDIRECT), ("grant_type", "authorization_code"), ("token_format", "jwt")]).map(|_| ())
     }
-    fn action(&self, _: &Ctx, e: &Entry, a: Action) -> Result<Launch> {
+    fn action(&self, ctx: &Ctx, e: &Entry, a: Action) -> Result<Launch> {
         match (a, e.extra.s("/concept")) {
-            (Action::Store, c) if !c.is_empty() => Ok(Launch::uri(format!("https://store.playstation.com/de-de/concept/{c}"))),
-            (Action::Store, _) => Ok(Launch::uri(format!("https://store.playstation.com/de-de/search/{}", enc(&e.title)))),
+            (Action::Store, c) if !c.is_empty() => Ok(Launch::uri(format!("https://store.playstation.com/{}/concept/{c}", ctx.sony().to_lowercase()))),
+            (Action::Store, _) => Ok(Launch::uri(format!("https://store.playstation.com/{}/search/{}", ctx.sony().to_lowercase(), enc(&e.title)))),
             _ => bail!("PlayStation-Spiele lassen sich nur auf der Konsole starten"),
         }
     }

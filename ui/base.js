@@ -73,7 +73,6 @@ const ICONS = {
   sofa: 'M3 5h18v11H3zM8 20h8',
   pen: 'M4 20l1-4L16.500 4.500l3 3L8 19zM14 7l3 3',
   check: 'M5 12.500l4.500 4.500L19 7.500',
-  trash: 'M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13',
   users:
     'M9 11a3.500 3.500 0 1 0 0-7 3.500 3.500 0 0 0 0 7M2.500 20c.5-4 3-6 6.500-6s6 2 6.500 6M16 4.500a3.500 3.500 0 0 1 0 6.200M18 14.500c2 .8 3.200 2.600 3.500 5.500',
   image: 'M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M15.500 9h.01',
@@ -86,7 +85,6 @@ const ICONS = {
   sound: 'M4 9.500v5h3.500l5 4v-13l-5 4zM16 9a4.500 4.500 0 0 1 0 6M18.500 6.500a8 8 0 0 1 0 11',
   mute: 'M4 9.500v5h3.500l5 4v-13l-5 4zM16.500 9.500l5 5M21.500 9.500l-5 5',
   film: 'M4 5h16v14H4zM8.500 5v14M15.500 5v14M4 9.700h4.500M4 14.300h4.500M15.500 9.700H20M15.500 14.300H20',
-  gem: 'M7 4.500h10l4 5.500-9 10L3 10zM3 10h18M9.500 10l2.500 10 2.500-10',
   disc: 'M12 3.500a8.500 8.500 0 1 0 0 17 8.500 8.500 0 0 0 0-17M12 9.500a2.500 2.500 0 1 0 0 5 2.500 2.500 0 0 0 0-5',
   swap: 'M4 8h14l-3.500-3.500M20 16H6l3.500 3.500',
 };
@@ -238,7 +236,7 @@ function dialog(title, body, buttons) {
   let busy = false;
   const d = h(
     'dialog',
-    {},
+    { 'aria-label': title },
     h('h2', {}, title),
     body,
     h(
@@ -271,7 +269,16 @@ function dialog(title, body, buttons) {
   d.showModal();
   return d;
 }
+const NORMS = new Map();
 const norm = t => {
+  let k = NORMS.get(t);
+  if (k === undefined) {
+    if (NORMS.size > 30000) NORMS.clear();
+    NORMS.set(t, (k = plain_(t)));
+  }
+  return k;
+};
+const plain_ = t => {
   let w = t
     .toLowerCase()
     .replace(/™|®|©|\(tm\)|\(r\)|’|'/g, '')
@@ -284,9 +291,18 @@ const norm = t => {
   }
   return w.length ? w.join(' ') : t.trim().toLowerCase();
 };
-const amount = (n, c = S.set.currency) => new Intl.NumberFormat(loc(), { style: 'currency', currency: c || 'EUR' }).format(n);
+const COINS = new Map();
+const amount = (n, c = S.set.currency) => {
+  const k = loc() + (c || 'EUR');
+  if (!COINS.has(k)) COINS.set(k, new Intl.NumberFormat(loc(), { style: 'currency', currency: c || 'EUR' }));
+  return COINS.get(k).format(n);
+};
 const cash = (n, c) => new Intl.NumberFormat(loc(), { style: 'currency', currency: c || S.set.currency || 'EUR', maximumFractionDigits: 0 }).format(n);
-const worth = (n, c) => (n == null || !c || c === S.set.currency ? n : (n / S.rates?.[c]) * S.rates?.[S.set.currency] || null);
+const worth = (n, c) => {
+  if (n == null || !c || c === S.set.currency) return n;
+  const x = (n / S.rates?.[c]) * S.rates?.[S.set.currency];
+  return Number.isFinite(x) ? x : null;
+};
 const steps = () => {
   const f = S.rates?.[S.set.currency] || 1,
     nice = v => {
@@ -300,14 +316,23 @@ const words = async () => {
   S.lands ||= await api('lands');
   if (S.told !== LANG()) [S.words, S.told] = [await api('words'), LANG()];
   api('rates').then(
-    r => (S.rates = r),
+    r => {
+      const first = !S.rates;
+      S.rates = r;
+      const v = hist[pos];
+      if (first && v?.view === 'profile' && ['money', 'year'].includes(v.arg)) redo();
+    },
     () => {}
   );
 };
 const money = (n, c) => (n === 0 ? T('Kostenlos', 'Free') : amount(n, c));
 const ltr = t => (['ar', 'he'].includes(LANG()) ? `\u2066${t}\u2069` : t);
 const hours = m => ltr(m < 1 ? '–' : m < 60 ? m + ' min' : (m / 60).toLocaleString(loc(), { maximumFractionDigits: m < 6000 ? 1 : 0 }) + ' h');
-const day = s => (s ? new Date(s * 1000).toLocaleDateString(loc(), { day: 'numeric', month: 'short', year: 'numeric' }) : '–');
+const dateOf = s => {
+  const d = new Date(s * 1000);
+  return s % 86400 ? d : new Date(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
+};
+const day = s => (s ? dateOf(s).toLocaleDateString(loc(), { day: 'numeric', month: 'short', year: 'numeric' }) : '–');
 const size = b => {
   if (!b) return '–';
   const big = b >= 2 ** 30 / 10;
@@ -329,24 +354,38 @@ const games_ = n => N(n, 'Spiel', 'Spiele', 'game', 'games');
 
 {
   const tip = h('div.tip', { role: 'tooltip' });
+  let wait;
   const showTip = e => {
     const x = e.target.closest?.('[data-tip]');
-    if (!x) return tip.remove();
+    clearTimeout(wait);
+    if (!x || x.dataset.wait) tip.remove();
+    if (x?.dataset.wait) wait = setTimeout(() => x.isConnected && put(x), 450);
+    else if (x) put(x);
+  };
+  const put = x => {
     tip.textContent = x.dataset.tip;
     document.body.append(tip);
     const r = x.getBoundingClientRect(),
       w = tip.offsetWidth,
-      y = r.top - tip.offsetHeight - 8;
+      up = r.top - tip.offsetHeight - 8,
+      down = r.bottom + 8,
+      y = x.dataset.wait && down + tip.offsetHeight < innerHeight ? 0 : up;
     tip.style.left = Math.min(innerWidth - w - 8, Math.max(8, r.left + r.width / 2 - w / 2)) + 'px';
-    tip.style.top = (y < 8 ? r.bottom + 8 : y) + 'px';
+    tip.style.top = (y < 8 ? down : y) + 'px';
   };
   addEventListener('pointerover', showTip);
   addEventListener('focusin', showTip);
   addEventListener('scroll', () => tip.remove(), true);
-  addEventListener('click', () => tip.remove());
+  addEventListener('click', () => {
+    clearTimeout(wait);
+    tip.remove();
+  });
 }
 const now = () => Date.now() / 1000;
 const typing = () => document.activeElement?.matches('input:not([type=checkbox]),textarea,select') || !!document.querySelector('dialog[open]');
+const calm = () => !typing() && !MARK.on;
+const redo = () => (calm() ? again() : (S.stale = true));
+const catchUp = wait => setTimeout(() => S.stale && calm() && again(), wait);
 const again = () => {
   hist[pos].top = $('#main .scroll')?.scrollTop;
   render(true);

@@ -148,28 +148,56 @@ fn pictures() -> Res<()> {
     }
     Ok(())
 }
-fn yes(q: &str) -> Res<bool> {
+fn line(q: &str) -> Res<String> {
     use std::io::Write;
-    print!("\n{q} (j/n) ");
+    print!("\n{q}");
     std::io::stdout().flush()?;
     let mut a = String::new();
     std::io::stdin().read_line(&mut a)?;
-    Ok(["j", "ja", "y"].contains(&a.trim().to_lowercase().as_str()))
+    Ok(a.trim().to_string())
+}
+fn yes(q: &str) -> Res<bool> {
+    Ok(["j", "ja", "y"].contains(&line(&format!("{q} (j/n) "))?.to_lowercase().as_str()))
 }
 fn publish() -> Res<()> {
     let version = conf()?["version"].as_str().unwrap_or("").to_string();
     notes(&version)?;
+    if !std::fs::read_to_string("ui/whatsnew.js")?.contains(&format!("'{version}'")) {
+        return Err(format!("ui/whatsnew.js hat keine Neuerungen für {version}").into());
+    }
     println!("Leikora {version}\n");
     let hub = github::Hub::open()?;
-    hub.check_new(&version)?;
+    let instead = if hub.is_out(&version)? {
+        let a = hub.again(&version)?;
+        println!("Version {version} ist schon veröffentlicht. Diese Commits auf GitHub gehören dazu und werden zu einem neuen:");
+        for n in &a.names {
+            println!("  {n}")
+        }
+        if !a.take.is_empty() {
+            println!("Nur auf GitHub geändert, wird übernommen: {}", a.take.join(", "))
+        }
+        println!("Die alten Downloads verschwinden dabei. Wer {version} schon hat, bekommt den neuen Stand nicht als Update.");
+        if !yes("Commits und Release ersetzen?")? {
+            return Err("Für eine neue Version erhöhe die Nummer in Cargo.toml und src-tauri\\tauri.conf.json und beschreibe sie in CHANGELOG.md.".into());
+        }
+        let first = a.names[0].clone();
+        let name = line(&format!("Name des neuen Commits (Eingabetaste nimmt „{first}“): "))?;
+        hub.fetch(&a)?;
+        Some((a, if name.is_empty() { first } else { name }))
+    } else {
+        None
+    };
     build()?;
     pictures()?;
-    hub.code(&version)?;
-    if !yes(&format!("Leikora {version} jetzt öffentlich auf GitHub veröffentlichen?"))? {
+    hub.code(&version, instead.as_ref().map(|(a, n)| (a, n.as_str())))?;
+    if !yes(&format!("Leikora {version} jetzt öffentlich auf GitHub {}?", if instead.is_some() { "ersetzen" } else { "veröffentlichen" }))? {
+        if let Some((a, _)) = &instead {
+            hub.undo(a)?
+        }
         println!("Es wurde nichts hochgeladen. Der Installer liegt in dist\\release.");
         return Ok(());
     }
-    hub.push(&version)?;
+    hub.push(&version, instead.as_ref().map(|i| &i.0))?;
     hub.dress();
     let out = Path::new("dist/release");
     let url = hub.release(&version, &notes(&version)?, &[out.join(format!("Leikora_{version}_x64-setup.exe")), out.join("latest.json")])?;

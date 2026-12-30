@@ -51,6 +51,10 @@ const KIND = () => ({
     T('Zum Beispiel deine 100. Stunde in einem Spiel oder das 50. durchgespielte.', 'For example your 100th hour in a game or the 50th one you finished.'),
   ],
   trouble: [T('Störungen', 'Outages'), T('Ein verbundener Anbieter hat gerade selbst Probleme.', 'A connected provider is having problems of its own.')],
+  mate: [
+    T('Freunde online', 'Friends online'),
+    T('Ein Freund kommt online, bei dem du „Melden, wenn online“ gewählt hast.', 'A friend comes online for whom you chose “Tell me when online”.'),
+  ],
   sync: [T('Probleme beim Abgleich', 'Sync problems'), T('Ein verbundenes Konto lässt sich nicht abgleichen.', 'A connected account cannot be synced.')],
 });
 const KIND_ICO = {
@@ -68,6 +72,7 @@ const KIND_ICO = {
   sync: 'sync',
   alarm: 'clock',
   studio: 'users',
+  mate: 'users',
   mile: 'star',
   trouble: 'info',
   app: 'news',
@@ -81,22 +86,28 @@ const ago_ = s => {
 };
 const loadNotes = async args => {
   S.notes = await api('notices', args);
+  if (!$('#notes').hidden && S.notes.some(x => !x.read)) {
+    drawNotes(new Set(S.notes.filter(x => !x.read).map(x => x.id)));
+    S.notes = await api('notices', { read: true });
+    return drawBell(true);
+  }
   drawBell();
 };
 
-function drawBell() {
+function drawBell(kept) {
   const n = S.notes.filter(x => !x.read).length,
     b = $('#bell');
   b.replaceChildren(ico('bell'), n ? h('span.badge2', {}, n > 9 ? '9+' : n) : '');
   b.title = T('Benachrichtigungen', 'Notifications');
   b.setAttribute('aria-label', b.title + (n ? T(`, ${n} neu`, X`, ${n} new`) : ''));
-  if (!$('#notes').hidden) drawNotes();
+  if (!kept && !$('#notes').hidden) drawNotes();
 }
 
 function drawNotes(fresh = new Set()) {
   const follow = x => {
     closeNotes();
-    if (x.to?.view) go(x.to.view, x.to.view === 'detail' ? pickHit(x.to.arg) : x.to.arg);
+    if (x.to?.view === 'mates') showMates(true);
+    else if (x.to?.view) go(x.to.view, x.to.view === 'detail' ? pickHit(x.to.arg) : x.to.arg);
   };
   $('#notes').replaceChildren(
     h(

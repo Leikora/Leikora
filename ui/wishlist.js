@@ -23,6 +23,7 @@ function wishlist(main, arg, top) {
     },
     T('Preise jetzt prüfen', 'Check prices now')
   );
+  if (!S.wish.length) light();
   if (!S.wish.length)
     return main.replaceChildren(
       h(
@@ -95,9 +96,9 @@ function wishlist(main, arg, top) {
     W.folder = id;
     paint();
   };
-  const moved = () => {
-    W.marked = null;
-    paint();
+  const moved = late => {
+    if (late !== true) W.marked = null;
+    if (sc.isConnected) paint();
   };
   const remove = (keys, ask) => dropWish(keys, () => (S.wish.length ? moved() : again()), ask);
   const alarm = w =>
@@ -342,6 +343,7 @@ function wishlist(main, arg, top) {
     )
   );
   main.replaceChildren(sc);
+  scene(sc, 'wishlist', S.wish);
   paint();
   sc.scrollTop = top || 0;
   loadRadar(S.wish.map(w => w.steam))

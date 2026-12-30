@@ -220,9 +220,13 @@ impl Connector for Nintendo {
         ctx.db.set_secret("nintendo", &json!({"session": v["session_token"]}))?;
         ctx.db.del("secrets", "nintendo_login")
     }
-    fn action(&self, _: &Ctx, e: &Entry, a: Action) -> Result<Launch> {
+    fn action(&self, ctx: &Ctx, e: &Entry, a: Action) -> Result<Launch> {
         match a {
-            Action::Store => Ok(Launch::uri(format!("https://www.nintendo.com/de-de/Suche/Suche-299117.html?q={}", enc(&e.title)))),
+            Action::Store => Ok(Launch::uri(match ctx.america() {
+                Some(l) => format!("https://www.nintendo.com/{}/search/?q={}", l.to_lowercase(), enc(&e.title)),
+                None if ctx.region().0 == "GB" => format!("https://www.nintendo.com/en-gb/Search/Search-299117.html?q={}", enc(&e.title)),
+                None => format!("https://www.nintendo.com/de-de/Suche/Suche-299117.html?q={}", enc(&e.title)),
+            })),
             _ => bail!("Nintendo-Spiele lassen sich nur auf der Konsole starten"),
         }
     }

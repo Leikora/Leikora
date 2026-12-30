@@ -1,13 +1,13 @@
 const SKILLS = {
   steam: { all: 1, buy: 1, run: 1, time: 1, ach: 1, wish: 1, upd: 1, shop: 1, more: ['friends'] },
-  epic: { all: 1, buy: 1, run: 1, time: 1, ach: 1, wish: 1, upd: 1, shop: 1 },
-  gog: { all: 1, buy: 1, run: 1, time: 1, ach: 1, wish: 1, upd: 1, shop: 1, more: ['free'] },
-  xbox: { all: 1, buy: 1, run: 1, time: 1, ach: 1, wish: 1, shop: 1, more: ['pass'] },
-  ea: { all: 1, buy: 1, run: 1, time: 1, ach: 1, more: ['play'] },
-  ubisoft: { all: 1, run: 1, time: 1 },
+  epic: { all: 1, buy: 1, run: 1, time: 1, ach: 1, wish: 1, upd: 1, shop: 1, more: ['mates'] },
+  gog: { all: 1, buy: 1, run: 1, time: 1, ach: 1, wish: 1, upd: 1, shop: 1, more: ['mates', 'free'] },
+  xbox: { all: 1, buy: 1, run: 1, time: 1, ach: 1, wish: 1, shop: 1, more: ['mates', 'pass'] },
+  ea: { all: 1, buy: 1, run: 1, time: 1, ach: 1, more: ['names', 'play'] },
+  ubisoft: { all: 1, run: 1, time: 1, more: ['mates'] },
   battlenet: { all: 1, buy: 1, run: 1, time: 'own' },
   amazon: { all: 1, run: 1, time: 'own' },
-  playstation: { all: 'played', buy: 1, time: 1, ach: 1, wish: 1, shop: 1 },
+  playstation: { all: 'played', buy: 1, time: 1, ach: 1, wish: 1, shop: 1, more: ['mates'] },
   nintendo: { all: 1, buy: 1, time: 1, wish: 'site', shop: 1 },
   humble: { all: 1, buy: 1, run: 'page', time: 'own', more: ['keys'] },
   itch: { all: 'app', run: 1, time: 1 },
@@ -40,6 +40,8 @@ const SKILL_NOTES = () => ({
 });
 const SKILL_MORE = () => ({
   friends: T('Freunde und gemeinsame Spiele', 'Friends and games in common'),
+  mates: T('Freunde in der Freundesliste', 'Friends in the friends list'),
+  names: T('Freunde in der Freundesliste, ohne Online-Status', 'Friends in the friends list, without online status'),
   free: T('DRM-freie Spiele starten ohne Galaxy', 'DRM-free games start without Galaxy'),
   pass: T('Kennt PC Game Pass', 'Knows PC Game Pass'),
   play: T('Kennt EA Play', 'Knows EA Play'),

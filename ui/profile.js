@@ -29,6 +29,7 @@ async function loadMine() {
   );
   const [a, l] = await Promise.all([api('activity'), api('lists'), Promise.race([names, new Promise(f => setTimeout(f, 400))])]);
   S.act = a;
+  S.replay = null;
   S.lists = l;
   S.added = new Map(a.added.map(x => [x[0], x[2]]));
 }
@@ -117,7 +118,7 @@ function profile(main, tab, top) {
   main.replaceChildren(sc);
   const d = facts();
   const star = d.top[0];
-  light(star ? [...heroes(star), ...covers(star)] : []);
+  profileScene(sc, star);
   const wait = d.l.length - d.played.length;
   const drawHead = () =>
     head.replaceChildren(
@@ -136,7 +137,8 @@ function profile(main, tab, top) {
               onclick: editMe,
             },
             ico('pen')
-          )
+          ),
+          h('button.btn.icon', { title: T('Hintergrund ändern', 'Change background'), onclick: profileArt }, ico('image'))
         ),
         h(
           'p.lead',
@@ -240,7 +242,9 @@ function accountsBox(d) {
               h(
                 'span.muted',
                 {},
-                [games_(own.length), min && hours(min), got && N(got, 'Erfolg', 'Erfolge', 'achievement', 'achievements')].filter(Boolean).join(', ')
+                [games_(own.filter(e => !famOf(e)).length), min && hours(min), got && N(got, 'Erfolg', 'Erfolge', 'achievement', 'achievements')]
+                  .filter(Boolean)
+                  .join(', ')
               ),
               h(
                 'span.muted',
@@ -272,7 +276,7 @@ function pHome(box, d) {
   const now_ = d.l.filter(g => g.status === 'playing').sort((a, b) => b.last - a.last),
     plan = d.l.filter(g => g.status === 'planned'),
     S1 = STATUS(),
-    week = [...d.days].filter(([k]) => Date.parse(k) > Date.now() - 7 * 864e5).reduce((a, x) => a + x[1], 0);
+    week = [...d.days].filter(([k]) => k > dkey(now() - 7 * 86400)).reduce((a, x) => a + x[1], 0);
   const got = d.ach.reduce((a, x) => a + x.got, 0),
     done = d.st.done || 0;
   box.append(
@@ -364,8 +368,8 @@ function pFriends(box, d) {
         'p.muted',
         {},
         T(
-          'Freunde kommen von Steam. Verbinde dein Konto, dann findet Leikora Spiele, die ihr beide habt.',
-          'Friends come from Steam. Connect your account and Leikora finds games you both own.'
+          'Welche Spiele deine Freunde haben, verrät nur Steam. Verbinde dein Konto, dann findet Leikora Spiele, die ihr beide habt.',
+          'Only Steam tells which games your friends own. Connect your account and Leikora finds games you both own.'
         )
       ),
       h('button.btn.pri', { onclick: () => go('settings', 'platforms') }, T('Steam verbinden', 'Connect Steam'))
@@ -374,13 +378,14 @@ function pFriends(box, d) {
     out = h('div'),
     more = h('div.coop');
   let all = [];
-  const mineIds = new Map(d.l.flatMap(g => g.entries.filter(e => e.platform === 'steam').map(e => [e.id, g])));
+  const mineIds = new Map(d.l.flatMap(g => g.entries.filter(e => e.platform === 'steam' && !famOf(e)).map(e => [e.id, g])));
   const draw = guard(async () => {
     [...people.children].forEach(b => {
       const on = FR.pick.includes(b.dataset.id);
       b.classList.toggle('on', on);
       b.setAttribute('aria-pressed', String(on));
     });
+    more.turn = (more.turn || 0) + 1;
     if (!FR.pick.length) more.replaceChildren();
     if (!FR.pick.length)
       return out.replaceChildren(
@@ -630,6 +635,11 @@ function pDisk(box, d) {
               )
             )
           : '',
+        twiceSect(l, gb, e => {
+          DK.sel.add(id(e));
+          DK.old = false;
+          draw();
+        }),
         h(
           'section.psec',
           {},
@@ -709,7 +719,7 @@ function pPics(box, d) {
                     h('option', { value: '' }, T('Alle Spiele', 'All games')),
                     Object.keys(cnt)
                       .sort()
-                      .map(k => h('option', { value: k, selected: PB.g === k }, `${d.by.get(k)?.title || k} (${cnt[k]})`))
+                      .map(k => h('option', { value: k, selected: PB.g === k }, `${(d.by.get(k) || S.lib.find(g => g.key === k))?.title || k} (${cnt[k]})`))
                   )
                 : '',
               h('button.btn.icon', { title: T('Neu suchen', 'Search again'), onclick: guard(() => run(true)) }, ico('sync'))

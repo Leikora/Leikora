@@ -59,6 +59,11 @@ pub fn dir_size_hint(kb: Option<String>) -> Option<u64> {
     kb?.parse::<u64>().ok().map(|k| k * 1024)
 }
 
+pub fn helper(p: &str) -> bool {
+    let n = p.rsplit('\\').next().unwrap_or(p).to_lowercase();
+    ["unins", "setup", "install", "redist", "crash", "update"].iter().any(|w| n.contains(w))
+}
+
 pub type Proc = (u32, String, Option<String>);
 
 pub fn is_running(names: &[&str]) -> bool {
@@ -168,6 +173,51 @@ mod imp {
             CloseHandle(snap);
         }
         out
+    }
+    pub fn front() -> Option<String> {
+        unsafe {
+            let w = GetForegroundWindow();
+            if w.is_null() {
+                return None;
+            }
+            let mut pid = 0;
+            GetWindowThreadProcessId(w, &mut pid);
+            let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+            if h.is_null() {
+                return Some(String::new());
+            }
+            let (mut buf, mut n) = ([0u16; 1024], 1024u32);
+            let ok = QueryFullProcessImageNameW(h, 0, buf.as_mut_ptr(), &mut n) != 0;
+            CloseHandle(h);
+            let p = if ok { String::from_utf16_lossy(&buf[..n as usize]) } else { String::new() };
+            Some(if p.to_lowercase().ends_with("\\applicationframehost.exe") { String::new() } else { p })
+        }
+    }
+    pub fn touch() -> u64 {
+        use std::hash::{Hash, Hasher};
+        use windows_sys::Win32::{Media::Multimedia::*, UI::Input::KeyboardAndMouse::*, UI::Input::XboxController::*};
+        let mut out = std::collections::hash_map::DefaultHasher::new();
+        unsafe {
+            let mut l = LASTINPUTINFO { cbSize: std::mem::size_of::<LASTINPUTINFO>() as u32, dwTime: 0 };
+            GetLastInputInfo(&mut l);
+            l.dwTime.hash(&mut out);
+            for i in 0..4 {
+                let mut s: XINPUT_STATE = std::mem::zeroed();
+                if XInputGetState(i, &mut s) == 0 {
+                    let (g, near) = (s.Gamepad, |t: i16| (t as i32 + 2048) >> 12);
+                    (g.wButtons, g.bLeftTrigger >> 5, g.bRightTrigger >> 5, [g.sThumbLX, g.sThumbLY, g.sThumbRX, g.sThumbRY].map(near)).hash(&mut out)
+                }
+            }
+            for i in 0..joyGetNumDevs().min(16) {
+                let mut j: JOYINFOEX = std::mem::zeroed();
+                (j.dwSize, j.dwFlags) = (std::mem::size_of::<JOYINFOEX>() as u32, 255);
+                if joyGetPosEx(i, &mut j) == 0 {
+                    let axes = [j.dwXpos, j.dwYpos, j.dwZpos, j.dwRpos, j.dwUpos, j.dwVpos].map(|a| (a + 2048) >> 12);
+                    (axes, j.dwButtons, j.dwPOV).hash(&mut out)
+                }
+            }
+        }
+        out.finish()
     }
     fn blob(d: &[u8]) -> CRYPT_INTEGER_BLOB {
         CRYPT_INTEGER_BLOB { cbData: d.len() as u32, pbData: d.as_ptr() as *mut u8 }
@@ -524,7 +574,13 @@ mod imp {
         reg().get(&full(h, path))?.get(name)?.as_str().map(str::to_string)
     }
     pub fn processes(_: bool) -> Vec<Proc> {
-        vec![]
+        front().filter(|p| !p.is_empty()).map(|p| (1, p.rsplit('\\').next().unwrap_or(&p).to_string(), Some(p.clone()))).into_iter().collect()
+    }
+    pub fn front() -> Option<String> {
+        std::fs::read_to_string(env_dir("TEST_FRONT")?).ok().map(|s| s.trim().to_string())
+    }
+    pub fn touch() -> u64 {
+        now() as u64
     }
     pub fn protect(d: &[u8]) -> Result<Vec<u8>> {
         Ok(d.iter().map(|b| b ^ 0x5a).collect())

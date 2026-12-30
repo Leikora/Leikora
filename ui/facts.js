@@ -25,25 +25,22 @@ const group = (l, key, w) => {
 
 function streaks(days) {
   let best = 0,
-    run = 0,
-    end = '';
+    run = 0;
   const l = [...days.keys()].sort();
   let prev;
   for (const k of l) {
     const t = Date.parse(k + 'T12:00');
     run = prev && Math.round((t - prev) / 864e5) === 1 ? run + 1 : 1;
-    if (run > best) {
-      best = run;
-      end = k;
-    }
+    best = Math.max(best, run);
     prev = t;
   }
-  return { best, end, cur: l.at(-1) >= dkey(now() - 86400) ? run : 0 };
+  return { best, cur: l.at(-1) >= dkey(now() - 86400) ? run : 0 };
 }
 
 function facts() {
-  const l = S.lib.filter(g => !g.hidden),
-    log = S.act.log,
+  const l = S.lib.filter(kept),
+    veiled = new Set(S.lib.filter(g => g.hidden).map(g => g.key)),
+    log = S.act.log.filter(x => !veiled.has(x[0])),
     by = new Map(l.map(g => [g.key, g]));
   const days = new Map(),
     hour = Array(24).fill(0),
@@ -69,7 +66,7 @@ function facts() {
         f = 60;
         t = (t + 1) % 24;
       }
-      if (!longest || m > longest.m) longest = { k, m, at };
+      if (by.has(k) && (!longest || m > longest.m)) longest = { k, m, at };
     }
   }
   const total = l.reduce((a, g) => a + g.minutes, 0),

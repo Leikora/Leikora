@@ -15,6 +15,7 @@ use std::{
 };
 
 const LIMIT: u64 = 600_000_000;
+const MOST: u64 = 15_000_000;
 const DAY: i64 = 86400;
 const LINES: usize = 10;
 
@@ -94,13 +95,14 @@ impl Art {
         if [404, 410].contains(&r.status().as_u16()) {
             return Ok(None);
         }
-        if !r.status().is_success() || r.content_length().unwrap_or(0) > 15_000_000 {
+        if !r.status().is_success() || r.content_length().unwrap_or(0) > MOST {
             bail!("Bild nicht erhalten")
         }
         let head = r.headers().get("content-type").and_then(|t| t.to_str().ok()).unwrap_or("").to_string();
-        let b = r.bytes()?;
-        let Some(k) = kind(&head, &b).filter(|_| !b.is_empty()) else { bail!("Kein Bild") };
-        Ok(Some((k, b.to_vec())))
+        let mut b = vec![];
+        std::io::Read::read_to_end(&mut std::io::Read::take(r, MOST + 1), &mut b)?;
+        let Some(k) = kind(&head, &b).filter(|_| !b.is_empty() && b.len() as u64 <= MOST) else { bail!("Kein Bild") };
+        Ok(Some((k, b)))
     }
     fn fetch(&self, http: &Http, url: &str) -> Result<Option<Picture>> {
         let p = Self::live(http, url)?;

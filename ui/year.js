@@ -29,46 +29,113 @@ const YSHAPE = {
   },
 };
 
+const inYear = (t, y) => !!t && new Date(t * 1000).getFullYear() === y;
+
+function hoursIn(d, y) {
+  const steam = S.replay?.years[y]?.g || [],
+    byId = new Map(d.l.flatMap(g => g.entries.filter(e => e.platform === 'steam').map(e => [e.id, g]))),
+    known = new Map(),
+    months = new Map(),
+    log = d.log.filter(x => inYear(x[2], y));
+  const add = (m, k, v) => m.set(k, (m.get(k) || 0) + v);
+  const part = (g, p, m, v, src) => {
+    const k = g.key + '|' + p + '|' + m,
+      e = months.get(k) || { g, p, log: 0, steam: 0 };
+    e[src] += v;
+    months.set(k, e);
+  };
+  for (const [id, m, secs] of steam) {
+    const title = S.replay.names[id],
+      g = byId.get(id) || d.by.get(norm(title || '')) || (title && { key: norm(title), title, minutes: 0, entries: [{ platform: 'steam', id }], gone: true });
+    if (g) part(g, 'steam', m, secs / 60, 'steam');
+  }
+  for (const [key, p, at, min] of log) if (d.by.has(key)) part(d.by.get(key), p, new Date(at * 1000).getMonth() + 1, min, 'log');
+  const per = new Map(),
+    games = new Map(d.l.map(g => [g.key, g]));
+  for (const e of months.values()) {
+    if (!games.has(e.g.key)) games.set(e.g.key, e.g);
+    add(per, e.g.key + '|' + e.p, Math.max(e.log, e.steam));
+  }
+  for (const g of d.l)
+    for (const e of g.entries)
+      if (e.playtime_min > 0 && inYear(e.extra?.first, y) && inYear(e.last_played, y))
+        per.set(g.key + '|' + e.platform, Math.max(per.get(g.key + '|' + e.platform) || 0, e.playtime_min));
+  for (const [k, m] of per) add(known, k.slice(0, k.lastIndexOf('|')), m);
+  return { known, games, log };
+}
+
 function yearOf(d, y) {
-  const log = d.log.filter(x => new Date(x[2] * 1000).getFullYear() === y),
-    per = new Map();
-  for (const x of log) per.set(x[0], (per.get(x[0]) || 0) + x[3]);
-  const inY = t => t && new Date(t * 1000).getFullYear() === y,
-    touched = d.l.filter(g => inY(g.last) || per.has(g.key)),
-    min = log.reduce((a, x) => a + x[3], 0);
-  const whole = per.size >= 5,
-    top = touched
-      .map(g => ({ g, m: whole ? per.get(g.key) || 0 : g.minutes }))
-      .filter(x => x.m)
-      .sort((a, b) => b.m - a.m)
-      .slice(0, 5),
-    days = new Map([...d.days].filter(([k]) => k.startsWith(y))),
-    mon = [...Array(12)].map((_, i) => d.months.get(`${y}-${String(i + 1).padStart(2, '0')}`) || 0);
+  const { known, games, log } = hoursIn(d, y),
+    touched = [...games.values()].filter(g => inYear(g.last, y) || known.has(g.key)),
+    ranked = touched
+      .map(g => ({ g, m: known.get(g.key) || 0 }))
+      .filter(x => x.m >= 1)
+      .sort((a, b) => b.m - a.m),
+    whole = d.since && d.since <= new Date(y, 0, 2) / 1000,
+    days = new Map([...d.days].filter(([k]) => k.startsWith(y)));
   let long = null;
   for (const x of log) if (x[4] && (!long || x[3] > long[3])) long = x;
   return {
     y,
-    min,
+    min: [...known.values()].reduce((a, m) => a + m, 0),
     touched,
-    whole,
-    top,
-    days: days.size,
-    streak: streaks(days).best,
-    mon,
-    long,
-    tag: topTags(touched, g => per.get(g.key) || g.minutes / 100)[0],
-    done: d.l.filter(g => g.status === 'done' && inY(g.done_at)),
-    fresh: d.l.filter(g => inY(S.added.get(g.key))),
-    paid: ordersIn(S.set.currency).filter(o => o.amount > 0 && inY(o.at)),
+    ranked: ranked.length > 0,
+    top: (ranked.length ? ranked : touched.sort((a, b) => b.last - a.last).map(g => ({ g }))).slice(0, 5),
+    blank: touched.filter(g => g.minutes > 0 && !known.has(g.key)),
+    days: whole ? days.size : 0,
+    streak: Math.max(streaks(days).best, S.replay?.years[y]?.streak || 0),
+    long: whole ? long : null,
+    tag: topTags(touched, g => (ranked.length ? known.get(g.key) || 0 : 1))[0],
+    done: d.l.filter(g => g.status === 'done' && inYear(g.done_at, y)),
+    fresh: d.l.filter(g => inYear(S.added.get(g.key), y)),
+    paid: ordersIn(S.set.currency).filter(o => o.amount > 0 && inYear(o.at, y)),
   };
 }
 
+function yearNote(r) {
+  const n = r.blank.length,
+    from = [...new Set(r.blank.flatMap(g => g.entries.filter(e => e.playtime_min > 0).map(e => P(e.platform).name)))].join(', '),
+    p = t => h('p.muted', {}, t);
+  return [
+    r.paid.length ? unpriced() : '',
+    S.replay.failed || S.replay.miss?.includes(r.y)
+      ? p(
+          T(
+            'Steam liefert die Stunden je Jahr gerade nicht. Versuch es später noch einmal.',
+            'Steam does not provide the hours per year right now. Try again later.'
+          )
+        )
+      : '',
+    n
+      ? p(
+          T(
+            `Ohne bekannte Stunden in diesem Jahr: ${games_(n)} (${from}). Als angefasst zählen sie mit.`,
+            X`No known hours for this year: ${games_(n)} (${from}). They still count as touched.`
+          )
+        )
+      : '',
+    !r.ranked && r.touched.length
+      ? p(T('Das Bild zeigt deshalb die zuletzt gespielten Spiele ohne Stunden.', 'The picture therefore shows the games you played last, without hours.'))
+      : '',
+  ];
+}
+
 function pYear(box, d) {
+  if (!S.replay) {
+    box.append(h('div.loading', {}, T('Lade deine Spielejahre …', 'Loading your gaming years …')));
+    return api('replay')
+      .catch(() => ({ years: {}, names: {}, failed: P('steam').connected }))
+      .then(r => {
+        S.replay = r;
+        if (hist[pos].view === 'profile' && hist[pos].arg === 'year') again();
+      });
+  }
   const years = [
     ...new Set([
       new Date().getFullYear(),
       ...d.played.filter(g => g.last).map(g => new Date(g.last * 1000).getFullYear()),
       ...[...d.days.keys()].map(k => +k.slice(0, 4)),
+      ...Object.keys(S.replay.years).map(Number),
     ]),
   ]
     .sort((a, b) => b - a)
@@ -137,7 +204,7 @@ function pYear(box, d) {
       h(
         'div',
         {},
-        r.min ? li(hours(r.min), T('gespielt', 'played')) : '',
+        r.min >= 1 ? li(hours(Math.round(r.min)), T('gespielt', 'played')) : '',
         li(num(r.touched.length), label(r.touched.length, 'Spiel angefasst', 'Spiele angefasst', 'game touched', 'games touched')),
         r.done.length ? li(num(r.done.length), T('durchgespielt', 'finished')) : '',
         r.fresh.length ? li(num(r.fresh.length), T('neu dazugekommen', 'added')) : '',
@@ -154,17 +221,7 @@ function pYear(box, d) {
               T('ausgegeben', 'spent')
             )
           : '',
-        d.since && new Date(d.since * 1000).getFullYear() >= r.y
-          ? h(
-              'p.muted',
-              {},
-              T(`Leikora zeichnet erst seit dem ${day(d.since)} auf.`, X`Leikora has only been recording since ${day(d.since)}.`) +
-                ' ' +
-                (r.whole
-                  ? T('Stunden davor fehlen hier.', 'Earlier hours are missing here.')
-                  : T('Bei den Spielen des Jahres steht deshalb die gesamte Spielzeit.', 'The games of the year therefore show total playtime.'))
-            )
-          : ''
+        yearNote(r)
       ),
       h(
         'div.shot',
@@ -232,7 +289,6 @@ async function drawYear(can, r) {
     v = n => css.getPropertyValue('--' + n).trim(),
     L = YSHAPE[YR.f],
     { W, H } = L,
-    disp = 'Onest, sans-serif',
     txt = 'Onest, sans-serif';
   await Promise.all([document.fonts.load('700 90px Onest'), document.fonts.load('500 30px Onest')]);
   const cover = (i, a, b, w, hh, rad) => {
@@ -284,7 +340,7 @@ async function drawYear(can, r) {
   x.fillStyle = v('text');
   x.font = `600 34px ${txt}`;
   x.fillText(S.set.profile_name || S.me?.name || T('Mein Spielejahr', 'My gaming year'), 70, 108);
-  x.font = `760 210px ${disp}`;
+  x.font = `760 210px ${txt}`;
   x.fillText(r.y, 58, 288);
   const [bx, by, bw, bh] = L.big,
     [lx, ly, step, cw, room] = L.list;
@@ -293,20 +349,20 @@ async function drawYear(can, r) {
     const y = ly + i * step;
     cover(arts[i + 1], lx, y, cw, cw * 1.5, 14);
     x.fillStyle = v('text');
-    x.fillText(fit(t.g.title, room, 34, 640, disp), lx + cw + 26, y + 64);
+    x.fillText(fit(t.g.title, room, 34, 640, txt), lx + cw + 26, y + 64);
     x.fillStyle = v('muted');
     x.font = `500 28px ${txt}`;
-    x.fillText(hours(t.m), lx + cw + 26, y + 104);
+    if (t.m) x.fillText(hours(Math.round(t.m)), lx + cw + 26, y + 104);
   });
   if (r.top[0]) {
     x.fillStyle = v('text');
-    x.fillText(fit(r.top[0].g.title, bw, 40, 680, disp), bx, by + bh + 56);
+    x.fillText(fit(r.top[0].g.title, bw, 40, 680, txt), bx, by + bh + 56);
     x.fillStyle = v('muted');
     x.font = `500 28px ${txt}`;
-    x.fillText(hours(r.top[0].m) + (r.whole ? '' : T(' insgesamt', ' in total')), bx, by + bh + 96);
+    if (r.top[0].m) x.fillText(hours(Math.round(r.top[0].m)), bx, by + bh + 96);
   }
   const cells = [
-    [r.min >= 60 || r.whole ? hours(r.min) : null, T('gespielt', 'played')],
+    [r.min >= 60 ? hours(Math.round(r.min)) : null, T('gespielt', 'played')],
     [num(r.touched.length), T('Spiele', 'games')],
     [r.done.length ? num(r.done.length) : null, T('durchgespielt', 'finished')],
     [r.fresh.length ? num(r.fresh.length) : null, T('neu', 'new')],
@@ -318,7 +374,7 @@ async function drawYear(can, r) {
   cells.forEach(([n, t], i) => {
     const [a, b, w] = L.cell(i, cells.length);
     x.fillStyle = v('accent');
-    x.fillText(fit(n, w - 24, 62, 720, disp), a, b);
+    x.fillText(fit(n, w - 24, 62, 720, txt), a, b);
     x.fillStyle = v('muted');
     x.font = `500 27px ${txt}`;
     x.fillText(t, a, b + 42);

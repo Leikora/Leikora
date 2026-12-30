@@ -1,6 +1,6 @@
 use super::*;
 use crate::{
-    http::{enc, fine, json, send, AuthExpired, J},
+    http::{enc, fine, json, peek, send, AuthExpired, J},
     sys::*,
 };
 use serde_json::json;
@@ -25,7 +25,9 @@ fn token(ctx: &Ctx, form: &[(&str, &str)]) -> Result<Value> {
         return Err(AuthExpired.into());
     }
     let v: Value = fine(r)?.json()?;
-    ctx.db.set_secret(
+    let save = if form.contains(&("grant_type", "refresh_token")) { crate::db::Db::renew_secret } else { crate::db::Db::set_secret };
+    save(
+        &ctx.db,
         "epic",
         &json!({"access": v["access_token"], "refresh": v["refresh_token"], "until": now() + v["expires_in"].as_i64().unwrap_or(3600) - 120}),
     )?;
@@ -60,15 +62,15 @@ pub(crate) fn exchange(ctx: &Ctx, page: &str) -> Option<String> {
     (!code.is_empty()).then(|| format!("https://www.epicgames.com/id/exchange?exchangeCode={}&redirectUrl={}", enc(&code), enc(page)))
 }
 pub(super) fn ask(ctx: &Ctx, tok: &str, query: &str, vars: Value) -> Result<Value> {
-    use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
-    static SHUT: AtomicBool = AtomicBool::new(false);
-    if !SHUT.load(Relaxed) {
+    use std::sync::atomic::{AtomicI64, Ordering::Relaxed};
+    static SHUT: AtomicI64 = AtomicI64::new(0);
+    if SHUT.load(Relaxed) < now() {
         let r = ctx.http.post("https://launcher.store.epicgames.com/graphql").header("User-Agent", "EpicGamesLauncher/14.0.8-22004686+++Portal+Release-Live");
         match json(r.bearer_auth(tok).json(&json!({"query": query, "variables": vars}))) {
             Ok(mut v) if v["data"].is_object() => return Ok(v["data"].take()),
             Ok(_) => {}
             Err(e) if e.is::<AuthExpired>() => return Err(e),
-            Err(e) if e.to_string().contains("antwortet mit 403") => SHUT.store(true, Relaxed),
+            Err(e) if e.to_string().contains("antwortet mit 403") => SHUT.store(now() + 1800, Relaxed),
             Err(e) => return Err(e),
         }
     }
@@ -126,6 +128,21 @@ fn launcher_log() -> std::collections::HashMap<String, i64> {
         }
     }
     out
+}
+fn presence(v: &Value, l: &mut [Friend]) {
+    let all: Vec<&Value> = v.as_array().into_iter().flatten().filter(|c| c.s("/circle") == "friends").flat_map(|c| c.arr("/presences")).collect();
+    for f in l {
+        let p = all.iter().find(|p| p.s("/accountId") == f.id);
+        f.state = Some(match p.map(|p| p.s("/status")).unwrap_or_default().as_str() {
+            "" | "offline" => "offline",
+            "online" | "chat" => "online",
+            _ => "away",
+        });
+        let Some(p) = p.filter(|_| f.state != Some("offline")) else { continue };
+        let runs = p.arr("/perNs").iter().flat_map(|n| n.arr("/conns")).map(|c| c.s("/runningApp/displayName"));
+        let named = p.arr("/perNs").iter().map(|n| n.s("/props/EOS_ProductName"));
+        f.game = runs.chain(named).find(|g| !g.is_empty())
+    }
 }
 fn times(ctx: &Ctx, tok: &str) -> Result<Times> {
     let id = account(ctx, tok)?;
@@ -307,6 +324,41 @@ impl Connector for Epic {
         let v = ask(ctx, &tok, PROFILE, json!({"e": account(ctx, &tok)?}))?;
         let p = v.at("/PlayerProfile/playerProfile");
         Ok(json!({"name": p["displayName"], "avatar": p.at("/avatar/medium")}))
+    }
+    fn friends(&self, ctx: &Ctx) -> Result<Option<Vec<Friend>>> {
+        let Some(tok) = access(ctx)? else { return Ok(None) };
+        let me = crate::store::cached(ctx, "mates_epic_me", 86400, || Ok(json!([account(ctx, &tok)?])))?.s("/0");
+        let mut l = known_friends(ctx, "epic", 1800, || {
+            let v = json(ctx.http.get(&format!("https://friends-public-service-prod.ol.epicgames.com/friends/api/v1/{me}/summary")).bearer_auth(&tok))?;
+            let Some(all) = v["friends"].as_array() else { bail!("Epic hat keine Freundesliste geschickt") };
+            let mut out = vec![];
+            for part in all.chunks(100) {
+                let q: Vec<_> = part.iter().map(|f| ("accountId", f.s("/accountId"))).collect();
+                let r = ctx.http.get("https://account-public-service-prod.ol.epicgames.com/account/api/public/account").bearer_auth(&tok).query(&q);
+                let names = json(r)?;
+                for f in part {
+                    let id = f.s("/accountId");
+                    let a = names.as_array().into_iter().flatten().find(|a| a.s("/id") == id).cloned().unwrap_or_default();
+                    let other = a["externalAuths"].as_object().and_then(|o| o.values().map(|x| x.s("/externalDisplayName")).find(|n| !n.is_empty()));
+                    let name = [a.s("/displayName"), f.s("/alias"), other.unwrap_or_default()].into_iter().find(|n| !n.is_empty());
+                    out.extend(name.map(|name| Friend { id, name, ..Default::default() }))
+                }
+            }
+            Ok(out)
+        })?;
+        if !l.is_empty() && super::epic_live::wanted(ctx) {
+            super::epic_live::fill(ctx, &me, &mut l);
+            return Ok(Some(l));
+        }
+        if l.is_empty() || ctx.db.cached("mates_epic_why", 6 * 3600).is_some() {
+            return Ok(Some(l));
+        }
+        let u = format!("https://presence-public-service-prod.ol.epicgames.com/presence/api/v1/_/{me}/presence?circle=friends");
+        match peek(ctx.http.get(&u).bearer_auth(&tok))? {
+            (200, v) if v.is_array() => presence(&v, &mut l),
+            (st, _) => mute_status(ctx, "epic", &st.to_string()),
+        }
+        Ok(Some(l))
     }
     fn wishlist(&self, ctx: &Ctx) -> Result<Option<Vec<Value>>> {
         let Some(tok) = access(ctx)? else { return Ok(None) };

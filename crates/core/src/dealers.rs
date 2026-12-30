@@ -173,7 +173,7 @@ pub fn price(ctx: &Ctx, shop: &str, title: &str) -> Result<Option<Value>> {
         return Ok(None);
     }
     let k = norm(title);
-    let v = store::cached(ctx, &format!("dp_{shop}_{cc}_{cur}_{lo}_{k}"), 3 * 3600, || {
+    let v = store::cached_for(ctx, &format!("dp_{shop}_{cc}_{cur}_{lo}_{k}"), 3 * 3600, 86400, || {
         let w = Wish { q: title, genre: "", mode: "", sort: "", max: None, sale: false, cut: 0 };
         let l = if shop == "fanatical" { fanatical(ctx, &w, 0) } else { gamersgate(ctx, &w, 0) }?.items;
         Ok(l.into_iter()

@@ -133,6 +133,16 @@ const TOUR = () => [
   },
   {
     view: ['profile', 'home'],
+    at: '#mbtn',
+    when: () => matesOn().length && !S.sofa,
+    title: T('Deine Freunde an einem Ort', 'Your friends in one place'),
+    text: T(
+      'Dieser Knopf blendet die Freundesliste ein und aus. Du siehst, wer online ist und was gespielt wird, über alle verbundenen Plattformen.',
+      'This button shows and hides the friends list. You see who is online and what they are playing, across all connected platforms.'
+    ),
+  },
+  {
+    view: ['profile', 'home'],
     at: '#bell',
     title: T('Hier meldet sich Leikora', 'Where Leikora speaks up'),
     text: T(
@@ -167,8 +177,8 @@ const offerTour = () =>
   dialog(
     T('Kurz umsehen?', 'A quick look around?'),
     T(
-      'Leikora zeigt dir in zwei Minuten, wo du was findest. Die Tour gibt es später auch unter Einstellungen, Allgemein.',
-      'Leikora shows you where to find things in two minutes. The tour is also available later under Settings, General.'
+      'Leikora zeigt dir in zwei Minuten, wo du was findest. Die Tour gibt es später auch unter Einstellungen, Über und Hilfe.',
+      'Leikora shows you where to find things in two minutes. The tour is also available later under Settings, About and help.'
     ),
     [
       [T('Nein danke', 'No thanks'), () => save({ tour_done: true })],

@@ -56,6 +56,8 @@ pub static TROUBLE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBoo
 pub static DEMO: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 pub static ONLY_ONE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 pub static RELEASE: Mutex<String> = Mutex::new(String::new());
+pub static FAMILY: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+pub static MATES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 pub static PUSHED: Mutex<Vec<String>> = Mutex::new(vec![]);
 fn html(t: String) -> (u16, Value) {
     (200, Value::String(t))
@@ -161,8 +163,25 @@ fn route(path: &str, method: &str, body: &str) -> (u16, Value) {
                 "playtime_forever": i * 137 + EXTRA.load(std::sync::atomic::Ordering::SeqCst) * (i == 5) as usize, "rtime_last_played": 1790000000 + i * 90000
             })).collect::<Vec<_>>()
         }}),
+        "/api.steampowered.com/IFamilyGroupsService/GetFamilyGroupForUser/v1/" => match FAMILY.load(std::sync::atomic::Ordering::SeqCst) {
+            0 => json!({"response": {"is_not_member_of_any_group": true}}),
+            2 => return (500, json!({})),
+            _ => json!({"response": {"family_groupid": "9000", "family_group": {"members": [{"steamid": "7656"}, {"steamid": "801"}, {"steamid": "802"}]}}}),
+        },
+        "/api.steampowered.com/IFamilyGroupsService/GetSharedLibraryApps/v1/" => { assert!(q.contains("family_groupid=9000"));
+            json!({"response": {"owner_steamid": "7656", "apps": [
+                {"appid": 1001, "owner_steamids": ["7656", "801"], "name": "Nordwind Chroniken", "app_type": 1},
+                {"appid": 1011, "owner_steamids": ["801"], "name": "Gleis 9", "app_type": 1, "exclude_reason": 0, "rt_playtime": 77},
+                {"appid": 1012, "owner_steamids": ["802", "801"], "name": "Wolkenfabrik", "app_type": 1},
+                {"appid": 1010, "owner_steamids": ["802"], "name": "Kellerkinder", "app_type": 1, "exclude_reason": 3},
+                {"appid": 7300, "owner_steamids": ["802"], "name": "Kellerkinder Editor", "app_type": 4},
+                {"appid": 7301, "owner_steamids": ["802"], "name": "Strandräuber"}
+            ]}}) }
+        "/api.steampowered.com/ISteamUserStats/GetNumberOfCurrentPlayers/v1/" if q.contains("appid=1012") => return (404, json!({"response": {"result": 42}})),
+        "/api.steampowered.com/ISteamUserStats/GetNumberOfCurrentPlayers/v1/" => json!({"response": {"player_count": 48213, "result": 1}}),
         "/store.steampowered.com/search/results/" if q.contains("developer=") => { let l: Vec<u32> = if q.contains("Kiesel") { if TROUBLE.load(std::sync::atomic::Ordering::SeqCst) { vec![9001, 9002, 9003] } else { vec![9001, 9002] } } else { vec![] };
             json!({"success": 1, "total_count": l.len(), "results_html": l.iter().map(|i| format!("<a data-ds-appid=\"{i}\"></a>")).collect::<String>()}) }
+        "/api.steampowered.com/IStoreBrowseService/GetItems/v1/" if q.contains("%3A9100") => json!({"response": {"store_items": [{"appid": 9100, "name": "Leihschiff"}]}}),
         "/api.steampowered.com/IStoreBrowseService/GetItems/v1/" if q.contains("%3A900") => { let on = TROUBLE.load(std::sync::atomic::Ordering::SeqCst); let mut l = json!([
             {"appid": 9001, "name": "Kieselstrand", "visible": true, "release": {"is_coming_soon": !on, "coming_soon_display": "date_quarter", "steam_release_date": 1830000000}, "assets": {"asset_url_format": "steam/apps/9001/${FILENAME}?t=1", "header": "header.jpg"}},
             {"appid": 9002, "name": "Bachlauf", "visible": true, "release": {"steam_release_date": 1700000000}, "best_purchase_option": {"final_price_in_cents": "999", "original_price_in_cents": "1999", "discount_pct": if on { 50 } else { 0 }}, "assets": {"asset_url_format": "steam/apps/9002/${FILENAME}?t=1", "header": "header.jpg"}},
@@ -242,6 +261,12 @@ fn route(path: &str, method: &str, body: &str) -> (u16, Value) {
             "internal_name": format!("A{n}"), "localized_name": a.0, "localized_desc": a.1, "icon": "a.jpg", "icon_gray": "b.jpg", "hidden": n == 4,
             "player_percent_unlocked": format!("{:.1}", 61.0 - n as f64 * 12.0)
         })).collect::<Vec<_>>()}}),
+        "/api.steampowered.com/ISaleFeatureService/GetUserYearInReview/v1/" if q.contains("year=2024") => { let a = |id: u32, secs: i64| json!({"appid": id, "stats": {"total_playtime_seconds": secs, "total_sessions": 2}});
+            json!({"response": {"stats": {"year": 2024, "playtime_stats": {"playtime_streak": {"longest_consecutive_days": 9},
+                "game_summary": [{"appid": 1007, "demo": true}, {"appid": 1002, "new_this_year": false}],
+                "months": [{"rtime_month": 1704096000, "appid": [a(1002, 7200), a(1006, 36000), a(1007, 9000)]}, {"rtime_month": 1717225200, "appid": [a(1006, 1800), a(9100, 90000), a(1003, 0)]}, {"rtime_month": 1672560000, "appid": [a(1002, 999999)]}]
+            }}}}) }
+        "/api.steampowered.com/ISaleFeatureService/GetUserYearInReview/v1/" => json!({"response": {}}),
         "/api.steampowered.com/IFriendsListService/GetFriendsList/v1/" => json!({"response": {"friendslist": {"friends": [
             {"ulfriendid": "801", "efriendrelationship": 3}, {"ulfriendid": "802", "efriendrelationship": 3}, {"ulfriendid": "803", "efriendrelationship": 3},
             {"ulfriendid": "899", "efriendrelationship": 2}
@@ -251,7 +276,7 @@ fn route(path: &str, method: &str, body: &str) -> (u16, Value) {
         ]; json!({"response": {"accounts": who.iter().filter(|a| q.contains(&format!("={}", a.0))).map(|a| json!({
             "public_data": {"steamid": a.0, "persona_name": a.1, "sha_digest_avatar": hex(if a.0 == "803" { "0" } else { "a" })},
             "private_data": {
-                "persona_state": if a.0 == "802" { 1 } else { 0 }, "game_extra_info": if a.0 == "802" { json!("Runen & Ruinen") } else { Value::Null }
+                "persona_state": if a.0 == "802" { 1 } else { 0 }, "game_id": if a.0 == "802" { json!(if FAMILY.load(std::sync::atomic::Ordering::SeqCst) == 1 { "1012" } else { "1006" }) } else { Value::Null }, "game_extra_info": if a.0 == "802" { json!("Runen & Ruinen") } else { Value::Null }
             }
         })).collect::<Vec<_>>()}}) }
         "/api.steampowered.com/ISteamNews/GetNewsForApp/v2/" => { let id = q.split("appid=").nth(1).unwrap().split('&').next().unwrap(); let n: i64 = id.parse().unwrap(); let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() as i64;
@@ -403,10 +428,49 @@ fn route(path: &str, method: &str, body: &str) -> (u16, Value) {
             {"title": {"*": "Inselleben"}, "type": "game", "releases": [{}, {}], "vertical_cover": {"url_format": "https://img.test/insel{formatter}.{ext}"}, "logo": {"url_format": "https://img.test/insel{formatter}.{ext}"}},
             {"title": {"*": "Inselleben Deluxe"}, "type": "game", "releases": [{}, {}, {}]}
         ]) } else { json!([]) }}),
-        "/api.steampowered.com/IPlayerService/ClientGetLastPlayedTimes/v1/" => json!({"response": {"games": [{"appid": 1006, "first_playtime": 1_400_000_000}]}}),
+        "/api.steampowered.com/IPlayerService/ClientGetLastPlayedTimes/v1/" if FAMILY.load(std::sync::atomic::Ordering::SeqCst) == 3 => return (500, json!({})),
+        "/api.steampowered.com/IPlayerService/ClientGetLastPlayedTimes/v1/" => json!({"response": {"games": [{"appid": 1006, "first_playtime": 1_400_000_000}, {"appid": 1011, "first_playtime": 1_700_000_000, "last_playtime": 1_780_000_000, "playtime_forever": 125, "playtime_2weeks": 30}]}}),
         "/profile.xboxlive.com/users/me/profile/settings" => json!({"profileUsers": [{"settings": [{"id": "Gamertag", "value": "Tester"}, {"id": "Gamerscore", "value": "12450"}, {"id": "GameDisplayPicRaw", "value": "http://img.test/gt.svg"}]}]}),
         "/m.np.playstation.com/api/trophy/v1/users/me/trophySummary" => json!({"accountId": "9", "trophyLevel": 211, "earnedTrophies": {"platinum": 3}}),
         "/m.np.playstation.com/api/userProfile/v1/internal/users/9/profiles" => json!({"onlineId": "Tester_PS", "avatars": [{"size": "s", "url": "http://img.test/a1.svg"}, {"size": "xl", "url": "http://img.test/a2.svg"}]}),
+        "/peoplehub.xboxlive.com/users/me/people/friends/decoration/detail,presenceDetail" if MATES.load(std::sync::atomic::Ordering::SeqCst) == 1 => return (401, json!({})),
+        "/peoplehub.xboxlive.com/users/me/people/friends/decoration/detail,presenceDetail" => json!({"people": [
+            {"xuid": "71", "gamertag": "Mirko", "uniqueModernGamertag": "Mirko#1204", "displayPicRaw": "http://img.test/a1.svg", "presenceState": if MATES.load(std::sync::atomic::Ordering::SeqCst) == 2 { "Offline" } else { "Online" },
+                "presenceDetails": [{"IsGame": false, "IsPrimary": true, "State": "Active", "PresenceText": "Home"}, {"IsGame": true, "IsPrimary": false, "State": "Active", "PresenceText": "Synthwave Racer - Nachtfahrt"}]},
+            {"xuid": "72", "gamertag": "Fjordkatze", "displayPicRaw": "", "presenceState": "Away", "presenceDetails": []},
+            {"xuid": "73", "gamertag": "Tide 09", "presenceState": "Offline", "lastSeenDateTimeUtc": "2026-12-27T19:20:00Z", "presenceDetails": null}
+        ]}),
+        "/m.np.playstation.com/api/userProfile/v1/internal/users/me/friends" => json!({"friends": ["91", "92", "93"], "totalItemCount": 3}),
+        "/m.np.playstation.com/api/userProfile/v1/internal/users/91/profiles" => json!({"onlineId": "jule-hh", "avatars": [{"size": "xl", "url": "http://img.test/a2.svg"}]}),
+        "/m.np.playstation.com/api/userProfile/v1/internal/users/92/profiles" => json!({"onlineId": "Kapitaen_Tom", "avatars": []}),
+        "/m.np.playstation.com/api/userProfile/v1/internal/users/93/profiles" => return (403, json!({})),
+        "/m.np.playstation.com/api/userProfile/v2/internal/users/basicPresences" => { assert!(q.contains("accountIds=91%2C92&"));
+            json!({"basicPresences": [
+                {"accountId": "91", "availability": "unavailable", "primaryPlatformInfo": {"onlineStatus": "offline", "platform": "PS5", "lastOnlineDate": "2026-12-28T21:00:00.000Z"}, "gameTitleInfoList": [{"titleName": "Alt"}]},
+                {"accountId": "92", "availability": "availableToPlay", "primaryPlatformInfo": {"onlineStatus": "online", "platform": "PS5"}, "gameTitleInfoList": [{"titleName": "Moorgeister"}]}
+            ]}) }
+        "/friends-public-service-prod.ol.epicgames.com/friends/api/v1/konto/summary" => json!({"friends": [
+            {"accountId": "e1", "alias": ""}, {"accountId": "e2", "alias": "Sandbank"}, {"accountId": "e3"}, {"accountId": "e4"}
+        ], "incoming": [{"accountId": "e9"}]}),
+        "/account-public-service-prod.ol.epicgames.com/account/api/public/account" => { assert!(q.contains("accountId=e1&accountId=e2") && !q.contains("e9"));
+            json!([{"id": "e1", "displayName": "Leuchtturmwart"}, {"id": "e3", "externalAuths": {"psn": {"externalDisplayName": "Boje_7"}}}]) }
+        "/presence-public-service-prod.ol.epicgames.com/presence/api/v1/_/konto/presence" => json!([{"circle": "self", "presences": [{"accountId": "e3", "status": "online"}]}, {"circle": "friends", "presences": [
+            {"accountId": "e1", "status": "online", "perNs": [{"ns": "_", "props": {}, "conns": [{"id": "1"}, {"id": "2", "runningApp": {"displayName": "Runen & Ruinen"}}]}]},
+            {"accountId": "e2", "status": "xa", "perNs": []}
+        ]}]),
+        "/chat.gog.com/users/4711/friends" => json!({"items": [
+            {"user_id": "51", "username": "Hafenkind", "images": {"medium_2x": "https://img.test/a1.svg"}}, {"user_id": "52", "username": "Ebbe", "images": {}}
+        ]}),
+        "/presence.gog.com/statuses" => json!({"items": [{"data": {}, "client_id": "46755278331571209", "user_id": "51"}], "limit": 250}),
+        "/public-ubiservices.ubi.com/v3/profiles/u1/friends" => return (404, json!({})),
+        "/public-ubiservices.ubi.com/v2/profiles/me/friends" => json!({"friends": [
+            {"pid": "f1", "nameOnPlatform": "Deichgraf", "state": "Friends"}, {"pid": "f2", "nameOnPlatform": "Fremd", "state": "PendingReceivedInvite"}, {"pid": "f3", "state": "Friends"}
+        ]}),
+        "/public-ubiservices.ubi.com/v3/profiles" if q.contains("profileIds=f1,f3") => json!({"profiles": [{"profileId": "f3", "userId": "u3", "nameOnPlatform": "Windstille"}, {"profileId": "f1", "userId": "f1", "nameOnPlatform": "Deichgraf"}]}),
+        "/public-ubiservices.ubi.com/v1/users/onlineStatuses" if q.contains("UserIds=f1,u3") => json!({"onlineStatuses": [{"userId": "f1", "onlineStatus": "dnd", "connections": []}, {"userId": "u3", "onlineStatus": "offline"}]}),
+        "/service-aggregation-layer.juno.ea.com/graphql" if body.contains("friends{") => json!({"data": {"me": {"friends": {"items": [
+            {"player": {"pd": "1001", "psd": "p1", "displayName": "Salzwiese", "avatar": {"medium": {"path": "https://img.test/a2.svg"}}}}, {"player": {"pd": "1002", "displayName": "", "nickname": "Strandgut"}}
+        ]}}}}),
         "/users.gog.com/users/4711" => json!({"username": "tester", "created_date": "2012-05-06T10:00:00+00:00", "avatar": {"large": "https://img.test/gg.svg"}}),
         "/www.gog.com/u/tester/games/stats" => json!({"pages": 1, "_embedded": {"items": [{"game": {"id": "77"}, "stats": {"4711": {"playtime": 40, "lastSession": "2026-11-05T20:00:00+00:00"}}}, {"game": {"id": "78"}, "stats": []}]}}),
         "/launcher.store.epicgames.com/graphql" => return (403, json!({})),

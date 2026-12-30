@@ -13,7 +13,7 @@ fn state(l: &[Value]) -> Value {
     Value::Object(l.iter().map(|i| (i.s("/steam"), json!([i["soon"], i["date"], i["prec"], i["cut"]]))).collect::<Map<_, _>>())
 }
 
-pub fn follow(ctx: &Ctx, name: &str, on: bool) -> Result<Vec<Value>> {
+pub fn follow(ctx: &Ctx, name: &str, on: bool) -> Result<()> {
     let seen = if on { games(ctx, name).ok().map(|l| state(&l)) } else { None };
     let _edit = ctx.db.edit();
     let mut l = all(ctx);
@@ -21,8 +21,7 @@ pub fn follow(ctx: &Ctx, name: &str, on: bool) -> Result<Vec<Value>> {
     if on {
         l.push(json!({"name": name, "seen": seen}))
     }
-    ctx.db.set_kv("studios", &l)?;
-    Ok(l)
+    ctx.db.set_kv("studios", &l)
 }
 
 pub fn changes(ctx: &Ctx) -> Vec<(String, &'static str, Value)> {

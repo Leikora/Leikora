@@ -129,6 +129,7 @@ async function opened() {
   input.focus();
   const s = await api('state');
   if (lang !== s.settings.lang) [lang, say] = [s.settings.lang, await api('words')];
+  document.documentElement.lang = lang;
   document.documentElement.dir = ['ar', 'he'].includes(lang) ? 'rtl' : 'ltr';
   const v = s.settings.look || {};
   for (const [k, x] of Object.entries(v)) document.documentElement.style.setProperty(k, x);

@@ -74,6 +74,13 @@ fn remote() -> String {
     std::env::var("LEIKORA_GIT").unwrap_or(format!("https://github.com/{NAME}.git"))
 }
 
+pub struct Again {
+    base: String,
+    here: String,
+    there: String,
+    pub names: Vec<String>,
+    pub take: Vec<String>,
+}
 pub struct Hub {
     http: Client,
     token: String,
@@ -143,11 +150,49 @@ impl Hub {
         let l = self.ask(Method::GET, &format!("/repos/{NAME}/releases?per_page=100"), None)?.unwrap_or_default();
         Ok(l.as_array().into_iter().flatten().filter(|r| r["tag_name"] == tag).cloned().collect())
     }
-    pub fn check_new(&self, version: &str) -> Res<()> {
-        if self.releases(&format!("v{version}"))?.iter().any(|r| r["draft"] == false) {
-            return Err(format!("Version {version} ist schon veröffentlicht. Erhöhe die Version in Cargo.toml und src-tauri\\tauri.conf.json und beschreibe sie in CHANGELOG.md.").into());
+    pub fn is_out(&self, version: &str) -> Res<bool> {
+        Ok(self.releases(&format!("v{version}"))?.iter().any(|r| r["draft"] == false))
+    }
+    pub fn again(&self, version: &str) -> Res<Again> {
+        self.ready()?;
+        show(&["fetch", "-q", "origin"])?;
+        let here = git(&["rev-parse", "-q", "--verify", "HEAD"]).map_err(|_| "Auf diesem PC gibt es noch keinen Commit.")?;
+        let there = git(&["rev-parse", "origin/main"])?;
+        let of = |c: &str| git(&["show", &format!("{c}:src-tauri/tauri.conf.json")]).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok());
+        let mut names = vec![];
+        let mut base = None;
+        for c in git(&["rev-list", "--first-parent", "-n", "200", &there])?.lines() {
+            if of(c).is_none_or(|v| v["version"] != version) {
+                base = Some(c.to_string());
+                break;
+            }
+            names.push(git(&["log", "-1", "--format=%s", c])?)
         }
-        Ok(())
+        let base = base.ok_or("Vor dieser Version gibt es keinen Commit, auf dem der neue aufbauen kann.")?;
+        if names.is_empty() || git(&["merge-base", "--is-ancestor", &base, &here]).is_err() {
+            return Err("Die Commits auf diesem PC und auf GitHub passen nicht zusammen. Es wurde nichts geändert.".into());
+        }
+        let fork = git(&["merge-base", &here, &there])?;
+        let (mut take, mut both) = (vec![], vec![]);
+        for f in git(&["-c", "core.quotepath=off", "diff", "--name-only", "--no-renames", &fork, &there])?.lines() {
+            let at = |c: &str| git(&["rev-parse", "-q", "--verify", &format!("{c}:{f}")]).unwrap_or_default();
+            let mine = if Path::new(f).is_file() { git(&["hash-object", "--", f])? } else { String::new() };
+            if mine == at(&there) || f.starts_with("docs/screens/") && !mine.is_empty() {
+                continue;
+            }
+            if mine == at(&fork) {
+                take.push(f.to_string())
+            } else {
+                both.push(f.to_string())
+            }
+        }
+        if !both.is_empty() {
+            return Err(
+                format!("Auf GitHub und auf diesem PC wurde dieselbe Datei verschieden geändert: {}. Es wurde nichts geändert.", both.join(", ")).into()
+            );
+        }
+        names.reverse();
+        Ok(Again { base, here, there, names, take })
     }
 
     fn ready(&self) -> Res<()> {
@@ -188,7 +233,21 @@ impl Hub {
         Ok(())
     }
 
-    pub fn code(&self, version: &str) -> Res<()> {
+    pub fn fetch(&self, a: &Again) -> Res<()> {
+        for f in &a.take {
+            let there = git(&["cat-file", "-e", &format!("{}:{f}", a.there)]).is_ok();
+            if there {
+                show(&["checkout", "-q", &a.there, "--", f])?
+            } else {
+                std::fs::remove_file(f)?
+            }
+        }
+        Ok(())
+    }
+    pub fn undo(&self, a: &Again) -> Res<()> {
+        show(&["reset", "-q", "--soft", &a.here])
+    }
+    pub fn code(&self, version: &str, instead: Option<(&Again, &str)>) -> Res<()> {
         self.ready()?;
         show(&["fetch", "-q", "origin"])?;
         let (local, far) = (git(&["rev-parse", "-q", "--verify", "HEAD"]).is_ok(), git(&["rev-parse", "-q", "--verify", "origin/main"]).is_ok());
@@ -205,6 +264,10 @@ impl Hub {
             git(&["rm", "-q", "--cached", "--", f])?;
         }
         check()?;
+        if let Some((a, name)) = instead {
+            show(&["reset", "-q", "--soft", &a.base])?;
+            return show(&["commit", "-q", "--allow-empty", "-m", name]);
+        }
         if git(&["status", "--porcelain"])?.is_empty() {
             println!("Der Quellcode auf diesem PC ist schon eingetragen.");
         } else {
@@ -216,10 +279,14 @@ impl Hub {
         }
         Ok(())
     }
-    pub fn push(&self, version: &str) -> Res<()> {
+    pub fn push(&self, version: &str, instead: Option<&Again>) -> Res<()> {
         let tag = format!("v{version}");
         println!("Lade den Quellcode hoch …");
-        show(&["push", "-q", "-u", "origin", "HEAD:refs/heads/main"])?;
+        if let Some(a) = instead {
+            show(&["push", "-q", "-u", &format!("--force-with-lease=refs/heads/main:{}", a.there), "origin", "HEAD:refs/heads/main"])?
+        } else {
+            show(&["push", "-q", "-u", "origin", "HEAD:refs/heads/main"])?
+        }
         git(&["tag", "-f", "-a", &tag, "-m", &format!("Leikora {version}")])?;
         show(&["push", "-q", "-f", "origin", &format!("refs/tags/{tag}")])
     }

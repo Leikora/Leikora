@@ -102,6 +102,11 @@ pub fn json_unless(mut r: RequestBuilder, none: &[u16]) -> Result<Option<Value>>
     serde_json::from_str(&body).map(Some).map_err(|_| anyhow!("{host} liefert keine gültigen Daten"))
 }
 
+pub fn peek(r: RequestBuilder) -> Result<(u16, Value)> {
+    let r = send(r)?;
+    Ok((r.status().as_u16(), r.json().unwrap_or_default()))
+}
+
 pub fn enc(s: &str) -> String {
     url::form_urlencoded::byte_serialize(s.as_bytes()).collect::<String>().replace('+', "%20")
 }

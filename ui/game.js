@@ -1,14 +1,25 @@
 function gamePage(body, g, listBtn) {
   if (!g) return go('library', null, true);
-  const setMeta = guard(async set => {
+  const change = async set => {
       await api('meta', { key: g.key, set });
       await loadLib();
       again();
-    }),
-    pcSlot = h('div.box', { hidden: true });
-  const pc = g.entries.filter(e => !e.console),
+    },
+    setMeta = guard(change),
+    pcSlot = h('div.box', { hidden: true }),
+    onSteam = g.entries.find(e => e.platform === 'steam')?.id,
+    online = crowd(onSteam);
+  const pcs = [...new Set(g.entries.filter(e => !e.console).map(e => e.platform))],
     main = best(g),
     run = S.run.has(g.key);
+  const note = h('textarea', { rows: 3, style: { width: '100%' }, 'aria-label': T('Notiz', 'Note'), value: g.note || '' }),
+    keep = guard(async () => {
+      if (note.value === (g.note || '')) return;
+      g.note = note.value;
+      await api('meta', { key: g.key, set: { note: g.note } });
+    });
+  note.onchange = keep;
+  stop.push(keep);
   const about = h('div', {}, h('p.muted', {}, T('Lade Informationen …', 'Loading details …')));
   light([...heroes(g), ...covers(g)]);
   const tagIn = h('input', {
@@ -30,6 +41,7 @@ function gamePage(body, g, listBtn) {
         startBtn(g),
         stats(g),
         main?.size ? h('div.stat', {}, T('Größe', 'Size'), h('b', {}, size(main.size))) : null,
+        online,
         h('span.sp'),
         listBtn(),
         h(
@@ -46,19 +58,11 @@ function gamePage(body, g, listBtn) {
         h('button.btn', { onclick: () => setMeta({ hidden: !g.hidden }) }, g.hidden ? T('Einblenden', 'Unhide') : T('Ausblenden', 'Hide'))
       )
     ),
+    h('p.gmates', { id: 'gmates', 'data-key': g.key, hidden: true }),
     h(
       'div.cols',
       {},
-      h(
-        'div',
-        {},
-        shotsSection(g),
-        diarySection(g),
-        seriesSection(g.title, g.entries.find(e => e.platform === 'steam')?.id),
-        dlcSection(steamOf(g)),
-        about,
-        similarSection(g.title, g.entries.find(e => e.platform === 'steam')?.id)
-      ),
+      h('div', {}, shotsSection(g), diarySection(g), seriesSection(g.title, onSteam), dlcSection(steamOf(g)), about, similarSection(g.title, onSteam)),
       h(
         'div.slab',
         {},
@@ -88,9 +92,11 @@ function gamePage(body, g, listBtn) {
                         : isKey(e)
                           ? T('Key noch nicht eingelöst', 'Key not redeemed yet')
                           : T('Nicht installiert', 'Not installed'),
-                  e.extra?.pass ? T(', nicht gekauft', ', not bought') : '',
+                  e.extra?.pass && !famOf(e) ? T(', nicht gekauft', ', not bought') : '',
                   e.extra?.discs ? T(`, ${e.extra.discs} Discs`, X`, ${e.extra.discs} discs`) : ''
                 ),
+                famOf(e) && h('div.muted', {}, famText(famOf(e))),
+                famOf(e) && famNow(e),
                 e.extra?.editions && editionPick(e)
               ),
               isDisc(e) &&
@@ -108,8 +114,9 @@ function gamePage(body, g, listBtn) {
               !e.console && h('button.btn', { disabled: run, onclick: () => act(g, e, e.installed ? 'play' : 'install') }, verb(e))
             )
           ),
+          twiceNote(g),
           betterLine(g, setMeta),
-          g.entries.length > 1 &&
+          pcs.length > 1 &&
             h(
               'label',
               {},
@@ -119,13 +126,13 @@ function gamePage(body, g, listBtn) {
                 'select',
                 { onchange: e => setMeta({ prefer: e.target.value }) },
                 h('option', { value: '' }, T('Automatisch', 'Automatic')),
-                pc.map(e => h('option', { value: e.platform, selected: g.prefer === e.platform }, P(e.platform).name))
+                pcs.map(p => h('option', { value: p, selected: g.prefer === p }, P(p).name))
               )
             )
         ),
         mineBox(g, setMeta),
         achBox(g),
-        timesBox(g.title, g.minutes, g.entries.find(e => e.platform === 'steam')?.id),
+        timesBox(g.title, g.minutes, onSteam),
         pcSlot,
         modsBox(g),
         h(
@@ -139,20 +146,7 @@ function gamePage(body, g, listBtn) {
           ),
           h('div', { style: { 'margin-top': g.tags.length ? '12px' : 0 } }, tagIn)
         ),
-        h(
-          'div.box',
-          {},
-          h('h3', {}, T('Notiz', 'Note')),
-          h('textarea', {
-            rows: 3,
-            style: { width: '100%' },
-            value: g.note || '',
-            onchange: e => {
-              g.note = e.target.value;
-              api('meta', { key: g.key, set: { note: g.note } });
-            },
-          })
-        ),
+        h('div.box', {}, h('h3', {}, T('Notiz', 'Note')), note),
         main &&
           h(
             'div.box',
@@ -161,19 +155,21 @@ function gamePage(body, g, listBtn) {
             h(
               'div.tags',
               {},
-              h('button.btn', { class: g.prep ? 'has' : '', onclick: () => prepDialog(g, setMeta) }, T('Startprofil', 'Launch profile')),
-              h('button.btn', { onclick: () => artDialog(g, setMeta) }, T('Bilder ändern', 'Change artwork')),
+              h('button.btn', { class: g.prep ? 'has' : '', onclick: () => prepDialog(g, change) }, T('Startprofil', 'Launch profile')),
+              h('button.btn', { onclick: () => artDialog(g, change) }, T('Bilder ändern', 'Change artwork')),
               main.installed && quickLinks(g),
               !LOCAL.includes(main.platform) && h('button.btn', { onclick: () => act(g, main, 'store') }, T('Shopseite', 'Store page')),
               main.install_dir &&
-                h(
-                  'button.btn',
-                  { onclick: guard(() => api('open_dir', { which: 'game', platform: main.platform, id: main.id })) },
-                  T('Ordner öffnen', 'Open folder')
-                ),
+                h('button.btn', { onclick: guard(() => api('open_dir', { platform: main.platform, id: main.id })) }, T('Ordner öffnen', 'Open folder')),
               main.installed &&
                 !LOCAL.includes(main.platform) &&
                 h('button.btn', { onclick: () => act(g, main, 'uninstall') }, T('Deinstallieren', 'Uninstall')),
+              main.installed &&
+                h(
+                  'button.btn',
+                  { onclick: () => setMeta({ untimed: !g.untimed }) },
+                  g.untimed ? T('Spielzeit wieder messen', 'Track playtime again') : T('Spielzeit nicht messen', 'Do not track playtime')
+                ),
               main.platform === 'manual' && h('button.btn', { onclick: () => gameDialog(main) }, T('Bearbeiten', 'Edit')),
               main.platform === 'manual' &&
                 h(
@@ -206,7 +202,9 @@ function gamePage(body, g, listBtn) {
     };
   api('store_detail', hit)
     .then(d => {
+      if (!about.isConnected) return;
       pcSlot.replaceWith(pcBox(d, g.installed));
+      if (!onSteam && d.steam) online.replaceWith(crowd(d.steam));
       about.replaceChildren(
         d.short ? h('p', {}, decode(d.short)) : '',
         gameFacts(d),
@@ -281,6 +279,10 @@ const gameDates = g => {
     g.since && [T('Im Besitz seit', 'Owned since'), day(g.since)],
     g.first && [T('Zum ersten Mal gespielt', 'First played'), day(g.first)],
     g.recent && [T('Letzte 2 Wochen', 'Last 2 weeks'), hours(g.recent)],
+    g.timed?.[1] > 0 && [
+      T('Selbst gemessen', 'Measured by Leikora'),
+      T(`${hours(g.timed[0])}, dazu ${hours(g.timed[1])} Leerlauf`, X`${hours(g.timed[0])}, plus ${hours(g.timed[1])} idle`),
+    ],
     g.plays && [T('Gestartet', 'Launched'), N(g.plays, 'Mal', 'Mal', 'time', 'times')],
   ].filter(Boolean);
   return l.length
@@ -376,7 +378,7 @@ function mineBox(g, setMeta) {
             class: on ? 'sel' : '',
             'aria-pressed': String(on),
             onclick: guard(async () => {
-              await saveLists(S.lists.map(x => (x === l ? { ...l, keys: on ? l.keys.filter(k => k !== g.key) : [...l.keys, g.key] } : x)));
+              await saveLists(S.lists.map(x => (x.id === l.id ? { ...x, keys: on ? x.keys.filter(k => k !== g.key) : [...x.keys, g.key] } : x)));
               again();
             }),
           },
@@ -567,7 +569,7 @@ function viewer(l, i) {
     };
   const d = h(
     'dialog.full.viewer',
-    {},
+    { 'aria-label': T('Deine Bilder', 'Your screenshots') },
     img,
     h(
       'div',
@@ -581,8 +583,10 @@ function viewer(l, i) {
     )
   );
   d.addEventListener('keydown', e => {
-    if (e.key === 'ArrowLeft') show(i - 1);
-    if (e.key === 'ArrowRight') show(i + 1);
+    const n = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
+    if (!n) return;
+    e.preventDefault();
+    show(i + n);
   });
   d.addEventListener('close', () => d.remove());
   document.body.append(d);

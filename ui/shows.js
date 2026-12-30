@@ -86,8 +86,12 @@ const showNext = s =>
   );
 
 function showsFront() {
+  let sig;
   const body = h('div'),
     draw = () => {
+      const now_ = JSON.stringify([S.shows, S.showsBad]);
+      if (now_ === sig) return;
+      sig = now_;
       const next = S.shows.filter(ahead).slice(0, 3),
         past = S.shows
           .filter(s => !ahead(s) && s.n !== 0)

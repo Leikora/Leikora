@@ -52,7 +52,7 @@ function emulators() {
         const p = EMU_ARGS.find(([r]) => r.test(f.exe));
         f.args = args.querySelector('input').value = p ? p[1] : '"{rom}"';
       };
-    const exe = row('exe', T('Emulator (.exe)', 'Emulator (.exe)'), 'pick_exe', 'D:\\Emulatoren\\snes9x\\snes9x-x64.exe');
+    const exe = row('exe', T('Emulator (.exe)', 'Emulator (.exe)'), 'pick_exe', 'D:\\Emulators\\snes9x\\snes9x-x64.exe');
     exe.querySelector('input').addEventListener('change', preset);
     dialog(
       d.list[i] ? T('Ordner bearbeiten', 'Edit folder') : T('ROM-Ordner hinzufügen', 'Add a ROM folder'),
@@ -222,6 +222,6 @@ function emulators() {
       d = x;
       draw();
     })
-    .catch(() => {});
+    .catch(e => box.append(h('p.err', {}, String(e))));
   return box;
 }

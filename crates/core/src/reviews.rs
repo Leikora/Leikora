@@ -5,7 +5,7 @@ use crate::{
     steam_api,
     store::{cached, steam_id},
 };
-use anyhow::Result;
+use anyhow::{bail, Result};
 use serde_json::{json, Value};
 
 const REVIEWS: &str = "IUserReviewsService/GetAppReviews";
@@ -13,6 +13,9 @@ const REVIEWS: &str = "IUserReviewsService/GetAppReviews";
 pub fn playtimes(ctx: &Ctx, title: &str, steam: &str) -> Result<Value> {
     cached(ctx, &format!("len_{}", norm(title)), 60 * 86400, || {
         let Some(id) = Some(steam.to_string()).filter(|s| !s.is_empty()).or_else(|| steam_id(ctx, title)).and_then(|s| s.parse::<u64>().ok()) else {
+            if steam.is_empty() && ctx.db.cached(&format!("sid_{}", norm(title)), 30 * 86400).is_none() {
+                bail!("Steam antwortet nicht")
+            }
             return Ok(json!({}));
         };
         let r =

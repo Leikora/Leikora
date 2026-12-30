@@ -27,11 +27,16 @@ function render(back) {
   hideSkills();
   stop.forEach(f => f());
   stop = [];
+  S.stale = false;
   const { view, arg, top } = hist[pos],
-    root = rootOf(view);
+    root = rootOf(view),
+    held = $('#nav').contains(document.activeElement);
   $('#nav').replaceChildren(
-    ...NAV().map(([v, t]) => h('button', { class: v === root ? 'on' : '', onclick: () => go(S.sofa && v === 'library' ? 'sofa' : v) }, t))
+    ...NAV().map(([v, t]) =>
+      h('button', { class: v === root ? 'on' : '', 'aria-current': v === root ? 'page' : null, onclick: () => go(S.sofa && v === 'library' ? 'sofa' : v) }, t)
+    )
   );
+  if (held) $('#nav .on')?.focus({ preventScroll: true });
   $('#back').disabled = pos < 1;
   $('#fwd').disabled = pos >= hist.length - 1;
   $('#search input').placeholder = T('Store durchsuchen', 'Search the store');
@@ -43,8 +48,10 @@ function render(back) {
   document.body.classList.toggle('sofa', !!S.sofa);
   document.body.classList.toggle('racks', view === 'sofa');
   document.body.classList.toggle('setup', view === 'setup');
-  if (!['library', 'game', 'detail', 'profile', 'today', 'sofa'].includes(view)) light();
+  if (!['library', 'game', 'detail', 'profile', 'today', 'sofa', 'store', 'wishlist'].includes(view)) light();
   foot();
+  netBar();
+  drawMates();
   if (S.sofa) landing(back);
 }
 
@@ -110,10 +117,10 @@ const refresh = () => {
     checkBadges()
       .then(checkMiles)
       .catch(() => {});
+    if (matesOn().some(p => !MT.from[p.id] || MT.from[p.id].error) || Object.keys(MT.from).some(id => !P(id).connected)) loadMates();
     const v = hist[pos];
-    if (!typing() && (v.view === 'library' || (v.view === 'settings' && v.arg === 'platforms') || (v.view === 'setup' && [1, 5].includes(WZ.n)))) {
-      again();
-    } else foot();
+    if (v.view === 'library' || (v.view === 'settings' && v.arg === 'platforms') || (v.view === 'setup' && [1, 5].includes(WZ.n))) redo();
+    foot();
   }, 250);
 };
 const ON = {
@@ -133,10 +140,13 @@ const ON = {
       S.shots = null;
       Promise.all([loadLib(), loadMine().catch(() => {})]).then(() => {
         checkMiles().catch(() => {});
-        ['library', 'game', 'sofa'].includes(hist[pos].view) && !typing() ? again() : foot();
+        if (['library', 'game', 'sofa'].includes(hist[pos].view)) redo();
+        foot();
       });
-    } else if (['game', 'sofa'].includes(hist[pos].view) && !typing()) again();
-    else foot();
+    } else {
+      if (['game', 'sofa'].includes(hist[pos].view)) redo();
+      foot();
+    }
   },
   covers: () => refresh(),
   alarm: p => rung(p),
@@ -148,7 +158,7 @@ const ON = {
   gifts: () => S.gift?.(),
   closing: () => askClose(),
   order: o => runOrder(o),
-  series: () => loadSeries().then(() => ['library', 'series'].includes(hist[pos].view) && !typing() && again()),
+  series: () => loadSeries().then(() => ['library', 'series'].includes(hist[pos].view) && redo()),
   shows: () => loadShows(),
   app_update: u => {
     S.app = u;
@@ -200,19 +210,22 @@ addEventListener('DOMContentLoaded', async () => {
     },
     true
   );
+  const turn = n => document.querySelector('dialog[open]') || step(n);
   $('#back').onclick = () => step(-1);
   $('#fwd').onclick = () => step(1);
+  document.addEventListener('close', () => catchUp(0), true);
+  document.addEventListener('focusout', () => S.stale && catchUp(600));
   addEventListener('mouseup', e => {
-    if (e.button === 3) step(-1);
-    if (e.button === 4) step(1);
+    if (e.button === 3) turn(-1);
+    if (e.button === 4) turn(1);
   });
   addEventListener('keydown', e => {
     if (e.key === 'F11' && hist[pos]?.view !== 'setup') {
       e.preventDefault();
       toggleSofa();
     }
-    if (e.altKey && e.key === 'ArrowLeft') step(-1);
-    if (e.altKey && e.key === 'ArrowRight') step(1);
+    if (e.altKey && e.key === 'ArrowLeft') turn(-1);
+    if (e.altKey && e.key === 'ArrowRight') turn(1);
     if (e.ctrlKey && e.key === 'f') {
       e.preventDefault();
       ($('.tools input') || $('#search input')).focus();
@@ -228,13 +241,14 @@ addEventListener('DOMContentLoaded', async () => {
     applyTheme();
     const later_ = Promise.all([loadSeries().catch(() => {}), loadShows().catch(() => {})]).then(() => 1);
     await Promise.all([loadLib(), loadWish(), loadMine().catch(() => {}), api('studios').then(l => (S.studios = l))]);
-    if (!(await Promise.race([later_, new Promise(f => setTimeout(f, 60))])))
-      later_.then(() => hist[pos].view === 'library' && !typing() && !MARK.on && again());
+    if (!(await Promise.race([later_, new Promise(f => setTimeout(f, 60))]))) later_.then(() => hist[pos].view === 'library' && redo());
     if (!hist.length) go(S.set.setup_done || S.plats.some(p => p.connected) ? 'library' : 'setup');
     if (S.set.sofa_start && hist[pos].view === 'library') enterSofa();
     if (TAURI) TAURI.core.invoke('ready');
     S.speed = Math.round(performance.now());
     if (S.st.loose) looseHint();
+    setTimeout(newsAfterUpdate, 1200);
+    setTimeout(() => S.set.setup_done && frontData(older), 1500);
     if (TAURI)
       TAURI.core
         .invoke('first_order')
@@ -244,6 +258,7 @@ addEventListener('DOMContentLoaded', async () => {
       .then(checkMiles)
       .catch(() => {});
     loadAlarm();
+    loadMates();
     loadPads();
     setInterval(loadPads, 60000);
     addEventListener('gamepadconnected', () => setTimeout(loadPads, 1500));
@@ -255,6 +270,8 @@ addEventListener('DOMContentLoaded', async () => {
         loadHealth().catch(() => {});
         loadNews().catch(() => {});
         loadUpdates().catch(() => {});
+        warmFront();
+        setInterval(warmFront, 600000);
       },
       TAURI ? 9000 : 300
     );

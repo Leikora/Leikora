@@ -311,15 +311,22 @@ const hasPass = t => {
     .filter(p => (S.set.subs || []).includes(p) && S.subs?.[p]?.has(k))
     .map(p => PASS[p]);
 };
-const owned = title => S.lib.find(g => g.key === norm(title) && g.entries.some(e => !e.extra?.pass));
+const LIB = {};
+const inLib = () => {
+  if (LIB.of === S.lib) return LIB;
+  Object.assign(LIB, { of: S.lib, by: new Map(), steam: new Set(), gog: new Set() });
+  for (const g of S.lib) {
+    LIB.by.has(g.key) ? LIB.by.get(g.key).push(g) : LIB.by.set(g.key, [g]);
+    for (const e of g.entries) if (e.platform === 'gog' || (e.platform === 'steam' && !famOf(e))) LIB[e.platform].add(e.id);
+  }
+  return LIB;
+};
+const owned = title =>
+  inLib()
+    .by.get(norm(title))
+    ?.find(g => g.entries.some(e => !e.extra?.pass));
 const mine = i =>
-  S.set.hide_owned !== false &&
-  !!(
-    owned(i.title) ||
-    S.lib.some(g =>
-      g.entries.some(e => (e.platform === 'steam' && i.steam && e.id === String(i.steam)) || (e.platform === 'gog' && i.gog && e.id === String(i.gog)))
-    )
-  );
+  S.set.hide_owned !== false && !!(owned(i.title) || (i.steam && inLib().steam.has(String(i.steam))) || (i.gog && inLib().gog.has(String(i.gog))));
 const onPlatforms = () =>
   ((hist[pos].view === 'settings' && hist[pos].arg === 'platforms') || hist[pos].view === 'setup') && !document.querySelector('dialog[open]');
 

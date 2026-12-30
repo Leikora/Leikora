@@ -1,6 +1,6 @@
 const WZ = { n: 0 };
 const endSetup = guard(async v => {
-  await save({ setup_done: true });
+  await save({ setup_done: true, news_seen: S.st.version });
   hist = [];
   pos = -1;
   go(v);

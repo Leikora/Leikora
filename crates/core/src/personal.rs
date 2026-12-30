@@ -202,7 +202,8 @@ pub fn hunt(ctx: &Ctx, lib: &Value, set: &Value) -> Result<Value> {
     Ok(json!({"week": week, "ends": (week + 7) * DAY, "goal": goal, "got": got, "games": games, "past": s["past"], "streak": streak, "reached": fresh}))
 }
 
-pub const KINDS: [(&str, &str); 17] = [
+pub const KINDS: [(&str, &str); 18] = [
+    ("mate", "win"),
     ("alarm", "win"),
     ("studio", "win"),
     ("trouble", "bell"),

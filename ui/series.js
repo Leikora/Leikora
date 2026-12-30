@@ -6,6 +6,7 @@ const seriesBtn = () =>
   S.series.length > 0 &&
   h('button.btn.icon', { title: T('Spielereihen', 'Game series'), 'aria-label': T('Spielereihen', 'Game series'), onclick: () => go('series') }, ico('series'));
 const partGame = p => S.lib.find(g => g.key === p.key);
+const mineToo = g => !!g?.entries.some(e => !e.extra?.pass);
 const soon = p => !p.at || p.at > now();
 const partArt = p => {
   const g = partGame(p);
@@ -14,9 +15,9 @@ const partArt = p => {
   );
 };
 const seriesSum = s => {
-  const own = s.games.map(partGame).filter(Boolean),
+  const own = s.games.map(partGame).filter(mineToo),
     done = own.filter(g => g.status === 'done').length,
-    miss = s.games.filter(p => !partGame(p) && !soon(p)).length;
+    miss = s.games.filter(p => !mineToo(partGame(p)) && !soon(p)).length;
   return { own: own.length, done, miss, all: s.games.length };
 };
 const seriesText = s => {
@@ -35,15 +36,17 @@ function partCard(p, here, price) {
     line = h(
       'span.muted',
       {},
-      g
+      mineToo(g)
         ? STATUS()[statusOf(g)]
-        : soon(p)
-          ? p.at
-            ? T('Erscheint ', 'Coming ') + day(p.at)
-            : T('Noch ohne Termin', 'No release date yet')
-          : T('Fehlt dir', 'Not owned')
+        : g
+          ? T('Spielbar, aber nicht gekauft', 'Playable, but not bought')
+          : soon(p)
+            ? p.at
+              ? T('Erscheint ', 'Coming ') + day(p.at)
+              : T('Noch ohne Termin', 'No release date yet')
+            : T('Fehlt dir', 'Not owned')
     );
-  if (price && !g && !soon(p)) price(p, line);
+  if (price && !mineToo(g) && !soon(p)) price(p, line);
   return h(
     'button.part',
     {
@@ -129,9 +132,12 @@ function series(main, id, top) {
     const sum = h('p.muted', {}, seriesText(one)),
       q = seriesPrices(page, l => {
         const c = l[0]?.currency;
+        const all = seriesSum(one).miss;
         if (l.length > 1 && l.every(o => o.currency === c))
           sum.append(
-            T('. Alle fehlenden Teile zusammen ab ', '. All missing parts together from '),
+            l.length === all
+              ? T('. Alle fehlenden Teile zusammen ab ', '. All missing parts together from ')
+              : T(`. ${l.length} von ${all} fehlenden Teilen zusammen ab `, X`. ${l.length} of ${all} missing parts together from `),
             h(
               'b',
               {},

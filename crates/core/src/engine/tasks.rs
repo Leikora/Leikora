@@ -81,7 +81,9 @@ impl Engine {
         w["best"] = best.map(|b| b.1.clone()).unwrap_or_default();
         let (price, target) = (best?.0, w["target"].as_f64()?);
         if price > target {
-            w["notified"] = Value::Null;
+            if w["gaps"] != true {
+                w["notified"] = Value::Null
+            }
             return None;
         }
         if w["notified"].as_f64().is_some_and(|n| price >= n) {
@@ -406,8 +408,7 @@ impl Engine {
                 0 => start,
                 h => start && last["error"].is_string() || sys::now() - last["at"].as_i64().unwrap_or(0) >= h * 3600,
             };
-            let connected = self.ctx.db.kv::<bool>(&format!("connected_{id}")).unwrap_or(false);
-            if if connected { due } else { start } {
+            if if self.connected(&id) { due } else { start } {
                 let _ = self.sync(&id);
             } else if start {
                 let _ = self.scan(&id, c.as_ref());
@@ -419,7 +420,12 @@ impl Engine {
         let me = self.clone();
         std::thread::spawn(move || loop {
             std::thread::sleep(Duration::from_secs(10));
-            me.ring();
+            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| me.ring()));
+        });
+        let (me, mut last) = (self.clone(), String::new());
+        std::thread::spawn(move || loop {
+            std::thread::sleep(Duration::from_secs(5));
+            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| me.watch(&mut last)));
         });
         let me = self.clone();
         std::thread::spawn(move || loop {

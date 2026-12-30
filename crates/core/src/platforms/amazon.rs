@@ -213,7 +213,7 @@ impl Connector for Amazon {
         Ok(match a {
             Action::Play | Action::Install => Launch::uri(format!("amazon-games://play/{}", e.id)),
             Action::Uninstall => uninstall_via_windows(),
-            Action::Store => Launch::uri("https://luna.amazon.de/claims/home"),
+            Action::Store => Launch::uri("https://gaming.amazon.com/"),
         })
     }
 }

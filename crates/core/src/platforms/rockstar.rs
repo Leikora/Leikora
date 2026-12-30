@@ -41,7 +41,7 @@ impl Connector for Rockstar {
                 Launch::Exe { path: l.into(), args: vec!["-launchTitleInFolder".to_string(), e.install_dir.clone().unwrap_or_default()], cwd: None }
             }
             (Action::Uninstall, _) => uninstall_via_windows(),
-            _ => Launch::uri("https://store.rockstargames.com/de"),
+            _ => Launch::uri("https://store.rockstargames.com/"),
         })
     }
 }

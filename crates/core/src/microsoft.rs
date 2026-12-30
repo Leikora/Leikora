@@ -2,7 +2,7 @@ use crate::{
     http::{enc, json, J},
     model::{cut, norm},
     platforms::Ctx,
-    store::{cached, https},
+    store::{cached, cached_for, https},
 };
 use anyhow::Result;
 use serde_json::{json, Value};
@@ -106,7 +106,7 @@ pub fn id(ctx: &Ctx, title: &str) -> Result<Option<String>> {
 }
 pub fn price(ctx: &Ctx, title: &str) -> Result<Option<Value>> {
     let (k, Some(cur)) = (norm(title), ctx.cash("xbox")) else { return Ok(None) };
-    let v = cached(ctx, &format!("msprice_{}_{cur}_{k}", market(ctx)), 3 * 3600, || {
+    let v = cached_for(ctx, &format!("msprice_{}_{cur}_{k}", market(ctx)), 3 * 3600, 86400, || {
         let Some((_, id, _)) = suggest(ctx, title, 10)?.into_iter().find(|s| norm(&s.0) == k) else { return Ok(Value::Null) };
         Ok(json!(offer(products(ctx, &[&id])?.at("/Products/0"), cur, ctx.xbox_web(), &id)))
     })?;

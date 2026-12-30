@@ -144,7 +144,10 @@ function pickFolder(keys, done, added) {
     await saveFolders(to);
     done();
     shops.keep();
-    pushWish(shops.jobs()).then(done);
+    guard(async () => {
+      await pushWish(shops.jobs());
+      done(true);
+    })();
   };
   draw();
   const shops = shopTicks(keys, added, rows);

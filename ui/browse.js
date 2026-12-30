@@ -50,7 +50,7 @@ const openBrowse = f => {
   go('browse');
 };
 
-function catalogRun(f) {
+function catalogRun(f, ask_ = api) {
   const you = tasteOf(),
     sort = f.sort === 'taste' ? 'pop' : f.sort,
     ask = { q: f.q, genre: f.genre, max: f.max || null, free: f.free, demo: f.demo, gem: f.gem, sale: f.sale, cut: f.cut, mode: f.mode, sort };
@@ -64,7 +64,8 @@ function catalogRun(f) {
     { price: i => worth(i.price, i.currency) ?? 1e12, cut: i => -(i.cut || 0), new: i => -(i.date || 0), rating: i => -(i.rating || 0) }[sort] || (() => 0);
   const fetch_ = async s => {
     try {
-      const r = await api('browse', { shop: s.id, filter: ask, from: s.from });
+      const r = await ask_('browse', { shop: s.id, filter: ask, from: s.from });
+      if (!r) return void (s.more = false);
       s.note = r.note;
       s.total = r.total ?? s.total;
       s.more = r.next != null;
@@ -74,12 +75,11 @@ function catalogRun(f) {
     } catch (e) {
       s.more = false;
       s.err = String(e);
+      checkNet();
     }
   };
   const run = {
     src,
-    map,
-    f,
     list: [],
     end: false,
     async next(count = 48) {
@@ -447,23 +447,39 @@ function browse(main, _, top) {
       : '';
     foot.replaceChildren(
       hid ? h('p.muted', {}, T(`${games_(hid)} aus deiner Bibliothek ausgeblendet`, X`${games_(hid)} from your library hidden`)) : '',
-      !r.end
-        ? h('button.btn.pri', { onclick: () => step_(r) }, r.list.length ? T('Mehr laden', 'Load more') : T('Weitersuchen', 'Keep looking'))
-        : !r.list.length
-          ? h(
-              'div.empty',
-              {},
-              h(
-                'div',
+      r.busy
+        ? h('div.loading', { role: 'status' }, T('Frage Shops ab …', 'Asking the shops …'))
+        : !r.end
+          ? h('button.btn.pri', { onclick: () => step_(r) }, r.list.length ? T('Mehr laden', 'Load more') : T('Weitersuchen', 'Keep looking'))
+          : !r.list.length
+            ? h(
+                'div.empty.low',
                 {},
-                h('h2', {}, T('Kein Spiel passt zu diesen Filtern', 'No game matches these filters')),
-                h('p.muted', {}, T('Nimm oben einen Filter heraus oder wähle weitere Shops.', 'Remove a filter above or add more shops.'))
+                h(
+                  'div',
+                  {},
+                  r.src.length && r.src.every(s => s.err)
+                    ? [
+                        h(
+                          'h2',
+                          {},
+                          offline()
+                            ? T('Ohne Internet geht die Suche nicht', 'Search needs the internet')
+                            : T('Gerade antwortet kein Shop', 'No shop is responding right now')
+                        ),
+                        h('p.muted', {}, T('Versuche es gleich noch einmal.', 'Try again in a moment.')),
+                      ]
+                    : [
+                        h('h2', {}, T('Kein Spiel passt zu diesen Filtern', 'No game matches these filters')),
+                        h('p.muted', {}, T('Nimm oben einen Filter heraus oder wähle weitere Shops.', 'Remove a filter above or add more shops.')),
+                      ]
+                )
               )
-            )
-          : h('p.muted', {}, T('Das waren alle Treffer.', 'That is everything.'))
+            : h('p.muted', {}, T('Das waren alle Treffer.', 'That is everything.'))
     );
   }
   async function step_(r) {
+    if (r.busy) return;
     foot.replaceChildren(h('div.loading', { role: 'status' }, T('Frage Shops ab …', 'Asking the shops …')));
     r.tick = () => {
       if (same(r)) drawShops();

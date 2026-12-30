@@ -284,7 +284,7 @@ function pcBox(d, installed) {
 
 function betterCopy(g) {
   const l = g.entries.filter(e => !e.console);
-  if (l.length < 2) return null;
+  if (new Set(l.map(e => e.platform)).size < 2) return null;
   const ach = e => g.ach?.find(a => a.p === e.platform)?.got || 0,
     by = f => [...l].sort((a, b) => f(b) - f(a)),
     t = by(e => e.playtime_min || 0),
@@ -327,46 +327,14 @@ async function shrink(file, w, hh) {
 
 function artDialog(g, setMeta) {
   let kind = 'cover';
-  const steam = g.entries.find(e => e.platform === 'steam')?.id || '',
-    grid = h('div.arts'),
+  const grid = h('div.arts'),
     url = h('input', { type: 'url', placeholder: 'https://…' }),
     file = h('input', { type: 'file', accept: 'image/*', hidden: true });
   const use = guard(async v => {
     await setMeta({ [kind]: v });
     d.close();
   });
-  const draw = async () => {
-    const wide_ = kind === 'hero',
-      own = [...new Set((wide_ ? [...heroes(g)] : [S.box[g.key]?.[0], ...covers(g)]).map(safeImg).filter(Boolean))],
-      k = kind,
-      one = (u, t, by) =>
-        h(
-          'button',
-          { class: wide_ ? 'w' : '', title: by ? T('von ', 'by ') + by : '', onclick: () => use(u) },
-          pic([t || u], () => '')
-        );
-    grid.replaceChildren(...own.map(u => one(u)), h('p.loading', {}, T('Suche Bilder …', 'Looking for artwork …')));
-    try {
-      const r = await api('artwork', { title: g.title, steam, kind });
-      if (k !== kind) return;
-      grid.replaceChildren(
-        ...own.map(u => one(u)),
-        ...r.map(i => one(i.url, i.thumb, i.by)),
-        own.length + r.length
-          ? ''
-          : h(
-              'p.muted',
-              {},
-              T(
-                'Zu diesem Titel gibt es keine Bilder. Wähle eine Datei oder trage eine Adresse ein.',
-                'No artwork found for this title. Choose a file or enter an address.'
-              )
-            )
-      );
-    } catch (e) {
-      grid.lastChild.replaceWith(h('p.err', {}, String(e)));
-    }
-  };
+  const draw = () => wideArts(grid, g, use, kind === 'hero' ? heroes(g) : [S.box[g.key]?.[0], ...covers(g)], kind);
   file.onchange = guard(async () => {
     if (file.files[0]) await use(await shrink(file.files[0], kind === 'hero' ? 1920 : 600, kind === 'hero' ? 1080 : 900));
   });
@@ -435,7 +403,7 @@ function prepDialog(g, setMeta) {
             {},
             h('input', {
               value: a.path || '',
-              placeholder: 'C:\\Programme\\…\\tool.exe',
+              placeholder: 'C:\\Tools\\…\\tool.exe',
               'aria-label': T('Programm', 'Program'),
               oninput: e => (a.path = e.target.value.trim()),
             }),

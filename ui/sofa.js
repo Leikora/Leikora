@@ -10,7 +10,7 @@ function sofa(main) {
     [T('Vorgemerkt', 'Up next'), pc.filter(g => g.status === 'planned')],
     [T('Favoriten', 'Favourites'), pc.filter(g => g.favorite)],
     ...(S.set.season === false ? [] : [[SEASON()[0], inSeason()]]),
-    ...S.lists.map(l => [l.name, pc.filter(g => inView(g, 'l:' + l.id))]),
+    ...S.lists.map(l => [l.name, pc.filter(viewTest('l:' + l.id))]),
     [T('Koop', 'Co-op'), pc.filter(g => plays(g, COOP))],
     [T('Alle Spiele', 'All games'), pc],
   ].filter(r => r[1].length);

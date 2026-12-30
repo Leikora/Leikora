@@ -1,6 +1,6 @@
 use super::*;
 use crate::{
-    http::{json, AuthExpired, J},
+    http::{json, json_unless, AuthExpired, J},
     sys::*,
 };
 use serde_json::json;
@@ -117,7 +117,7 @@ pub(super) fn user(ctx: &Ctx) -> Result<Option<Value>> {
         bail!("Microsoft: {}", t.s("/error"))
     }
     if !t.s("/refresh_token").is_empty() {
-        ctx.db.set_secret("xbox", &json!({"refresh": t["refresh_token"]}))?
+        ctx.db.renew_secret("xbox", &json!({"refresh": t["refresh_token"]}))?
     }
     drop(one);
     xtoken(
@@ -145,6 +145,38 @@ pub(super) fn wished(ctx: &Ctx, x: &Value) -> Result<Option<Vec<(String, String)
 
 pub(super) fn xsts(ctx: &Ctx, user: &Value, step: &str, relying: &str) -> Result<Value> {
     xtoken(ctx, step, "https://xsts.auth.xboxlive.com/xsts/authorize", relying, json!({"SandboxId": "RETAIL", "UserTokens": [user["Token"]]}))
+}
+
+fn session(ctx: &Ctx) -> Result<Option<Value>> {
+    if ctx.db.secret("xbox").is_none() {
+        return Ok(None);
+    }
+    if let Some(mut s) = ctx.db.secret("xbox_session").filter(|s| s["until"].as_i64() > Some(now())) {
+        return Ok(Some(s["x"].take()));
+    }
+    let Some(u) = user(ctx)? else { return Ok(None) };
+    let x = xsts(ctx, &u, "Freunde", "http://xboxlive.com")?;
+    let until = iso(&x.s("/NotAfter")).unwrap_or(now() + 3600).min(now() + 8 * 3600) - 300;
+    ctx.db.set_secret("xbox_session", &json!({"until": until, "x": {"Token": x["Token"], "DisplayClaims": x["DisplayClaims"]}}))?;
+    Ok(Some(x))
+}
+fn friend(p: &Value) -> Friend {
+    let running = || p.arr("/presenceDetails").iter().filter(|d| d["IsGame"] == true && d.s("/State") != "Inactive");
+    let game = running().find(|d| d["IsPrimary"] == true).or_else(|| running().next()).map(|d| d.s("/PresenceText"));
+    Friend {
+        id: p.s("/xuid"),
+        name: [p.s("/uniqueModernGamertag"), p.s("/gamertag")].into_iter().find(|n| !n.is_empty()).unwrap_or_default(),
+        avatar: Some(crate::store::https(p.s("/displayPicRaw"))).filter(|a| !a.is_empty()),
+        state: match p.s("/presenceState").as_str() {
+            "Online" => Some("online"),
+            "Away" => Some("away"),
+            "" => None,
+            _ => Some("offline"),
+        },
+        game: game.filter(|g| !g.is_empty() && p.s("/presenceState") != "Offline"),
+        seen: iso(&p.s("/lastSeenDateTimeUtc")),
+        ..Default::default()
+    }
 }
 
 fn purchases(ctx: &Ctx, x: &Value, xuid: &str) -> Result<Vec<(String, Option<i64>)>> {
@@ -356,6 +388,9 @@ impl Connector for Xbox {
                 ..Default::default()
             });
         }
+        for e in played.iter_mut().filter(|e| e.extra.arr("/products").iter().any(|p| p.as_str().is_some_and(|p| dates.contains_key(p)))) {
+            e.extra["bought"] = json!(true)
+        }
         for e in played.iter_mut().filter(|e| failed.is_none() && e.extra["bought"] != true) {
             e.extra["pass"] = json!(true)
         }
@@ -374,6 +409,20 @@ impl Connector for Xbox {
         Ok(
             json!({"name": of("Gamertag"), "avatar": of("GameDisplayPicRaw").map(|u| u.replacen("http://", "https://", 1)), "score": of("Gamerscore").and_then(|s| s.parse::<i64>().ok())}),
         )
+    }
+    fn friends(&self, ctx: &Ctx) -> Result<Option<Vec<Friend>>> {
+        for last in [false, true] {
+            let Some(x) = session(ctx)? else { return Ok(None) };
+            let r = ctx.http.get("https://peoplehub.xboxlive.com/users/me/people/friends/decoration/detail,presenceDetail");
+            let r = r.header("x-xbl-contract-version", "7").header("Accept-Language", ctx.xbox_lang()).header("Authorization", auth_header(&x));
+            match json_unless(r, &[401])? {
+                Some(v) if v["people"].is_array() => return Ok(Some(v.arr("/people").iter().map(friend).collect())),
+                Some(_) => bail!("Xbox hat keine Freundesliste geschickt"),
+                None if last => break,
+                None => ctx.db.del("secrets", "xbox_session")?,
+            }
+        }
+        Err(AuthExpired.into())
     }
     fn achievements(&self, ctx: &Ctx, e: &Entry) -> Result<Vec<Value>> {
         let (u, title) = (user(ctx)?.ok_or(AuthExpired)?, e.extra.s("/title_id"));
@@ -455,9 +504,10 @@ impl Connector for Xbox {
         }
     }
     fn finish_login(&self, ctx: &Ctx, p: &Value) -> Result<()> {
+        ctx.db.del("secrets", "xbox_session")?;
         ctx.db.set_secret("xbox", p)
     }
-    fn action(&self, _: &Ctx, e: &Entry, a: Action) -> Result<Launch> {
+    fn action(&self, ctx: &Ctx, e: &Entry, a: Action) -> Result<Launch> {
         let store = e.extra.s("/store");
         Ok(Launch::uri(match a {
             Action::Play => format!(
@@ -471,7 +521,7 @@ impl Connector for Xbox {
             Action::Uninstall => return Ok(uninstall_via_windows()),
             _ if !store.is_empty() => format!("ms-windows-store://pdp/?productid={store}"),
             _ if !e.console && e.id.contains('_') => format!("ms-windows-store://pdp/?PFN={}", e.id),
-            _ => format!("https://www.xbox.com/de-DE/search?q={}", crate::http::enc(&e.title)),
+            _ => format!("https://www.xbox.com/{}/search?q={}", ctx.xbox_web(), crate::http::enc(&e.title)),
         }))
     }
     fn store_uri(&self, u: &url::Url) -> Option<String> {

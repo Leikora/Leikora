@@ -189,6 +189,9 @@ impl Host for Desktop {
                 }
                 return Ok(l);
             }
+            if self.app.get_webview_window("page").is_none() {
+                break;
+            }
         }
         let _ = w.destroy();
         anyhow::bail!("Der Shop antwortet nicht")
@@ -232,6 +235,9 @@ impl Host for Desktop {
                 matches!(u.scheme(), "https" | "about" | "blob" | "data")
             })
             .on_document_title_changed(move |w, t| {
+                if let Some(h) = w.url().ok().and_then(|u| u.host_str().map(str::to_string)) {
+                    let _ = w.set_title(&format!("{h} – {APP_NAME}"));
+                }
                 if let Some(n) = t.strip_prefix("PF:").filter(|_| reads) {
                     begin.store(true, Ordering::Relaxed);
                     *seen.lock().unwrap_or_else(|e| e.into_inner()) = Instant::now();
@@ -699,6 +705,10 @@ fn take_over(local: &std::path::Path, dir: &std::path::Path, tries: u32) -> bool
     true
 }
 
+fn own_window(label: &str) -> bool {
+    ["main", "quick"].contains(&label)
+}
+
 fn main() {
     #[cfg(all(windows, target_env = "gnu"))]
     gnu::init();
@@ -724,7 +734,7 @@ fn main() {
             let id = req.uri().path().trim_matches('/').to_string();
             let far = req.uri().query().and_then(|q| percent(q.strip_prefix("u=")?)).filter(|_| ["netz", "live"].contains(&id.as_str()));
             let live = id == "live";
-            let known = ["main", "quick"].contains(&ctx.webview_label());
+            let known = own_window(ctx.webview_label());
             std::thread::spawn(move || {
                 if let Some(u) = far {
                     let r = tauri::http::Response::builder();
@@ -753,7 +763,16 @@ fn main() {
                 }
             });
         })
-        .invoke_handler(tauri::generate_handler![api, ready, pick_exe, pick_dir, chrome, hotkey, quick_hide, quick_show, fullscreen, closing, jump_list, first_order, shortcut, own_scheme, updatable, update_install])
+        .invoke_handler({
+            let all: Box<dyn Fn(tauri::ipc::Invoke) -> bool + Send + Sync> = Box::new(tauri::generate_handler![api, ready, pick_exe, pick_dir, chrome, hotkey, quick_hide, quick_show, fullscreen, closing, jump_list, first_order, shortcut, own_scheme, updatable, update_install]);
+            move |i| {
+                if own_window(i.message.webview_ref().label()) {
+                    return all(i);
+                }
+                i.resolver.reject("Dieses Fenster darf nicht mit Leikora sprechen");
+                true
+            }
+        })
         .setup(|app| {
             let (dir, local) = (home(app.handle())?, app.path().local_data_dir()?);
             let first = !dir.join("bibliothek.db").exists();

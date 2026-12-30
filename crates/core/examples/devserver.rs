@@ -93,6 +93,7 @@ fn main() {
     let d = std::env::temp_dir().join("leikora-vorschau");
     let _ = std::fs::remove_dir_all(&d);
     mock::DEMO.store(true, std::sync::atomic::Ordering::SeqCst);
+    mock::FAMILY.store(1, std::sync::atomic::Ordering::SeqCst);
     let (e, _) = mock::engine(&d);
     let mode = std::env::args().nth(1).unwrap_or_default();
     if mode == "bilder" {
@@ -124,6 +125,13 @@ fn main() {
             e.ctx.db.add_session(k, "steam", now - i * 86400 - (i * 37 % 5) * 3600, 1500 + (i * 911 % 9000)).unwrap();
         }
         e.ctx.db.set_kv("track_since", &(now - 150 * 86400)).unwrap();
+        let mut l: Vec<_> = e.ctx.db.entries().unwrap().into_iter().filter(|x| x.platform == "steam").collect();
+        for x in l.iter_mut().filter(|x| x.id == "1009") {
+            (x.installed, x.install_dir, x.size) = (true, Some("G:/Steam/steamapps/common/Moorgeister".into()), Some(43 << 30))
+        }
+        e.ctx.db.replace_platform("steam", &l).unwrap();
+        let id = e.ctx.db.add_session("moorgeister", "gog", now - 9000, 5400).unwrap();
+        e.ctx.db.set_session(id, 5400, 2400).unwrap();
         for (k, m) in [
             ("runen and ruinen", json!({"status": "playing", "rating": 5})),
             ("synthwave racer", json!({"status": "done", "done_at": now - 20 * 86400, "rating": 4})),
@@ -175,6 +183,9 @@ fn main() {
         {
             e.call("diary_set", json!({"key": k, "mood": m, "text": t, "at": now - i as i64 * 9 * 86400})).unwrap();
         }
+    }
+    if std::env::var_os("TEST_FRONT").is_some() {
+        e.clone().background()
     }
     let s = std::sync::Arc::new(tiny_http::Server::http("127.0.0.1:8787").unwrap());
     println!("http://127.0.0.1:8787");

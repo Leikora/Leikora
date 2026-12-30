@@ -150,20 +150,13 @@ fn load(ctx: &Ctx, shop: &str) -> Result<Vec<Value>> {
     let mut o = vec![];
     match shop {
         "gamesplanet" => {
-            let (host, c) = match cc.as_str() {
-                "FR" | "BE" | "LU" | "MC" if ctx.region().2 == "fr" => ("fr", cur),
-                _ => (
-                    if cur == "GBP" {
-                        "uk"
-                    } else if cur == "EUR" {
-                        "de"
-                    } else {
-                        "us"
-                    },
-                    cur,
-                ),
+            let host = match (cc.as_str(), cur) {
+                ("FR" | "BE" | "LU" | "MC", _) if ctx.region().2 == "fr" => "fr",
+                (_, "GBP") => "uk",
+                (_, "EUR") => "de",
+                _ => "us",
             };
-            read(ctx, &format!("https://{host}.gamesplanet.com/api/v1/products/feed.xml"), "product", c, gp, &mut o)?;
+            read(ctx, &format!("https://{host}.gamesplanet.com/api/v1/products/feed.xml"), "product", cur, gp, &mut o)?;
         }
         crate::instant::ID => {
             let mut maps = vec![];
@@ -176,6 +169,7 @@ fn load(ctx: &Ctx, shop: &str) -> Result<Vec<Value>> {
         "gmg" => {
             let mut ask = |cur: &str| {
                 let url = format!("https://api.greenmangaming.com/api/productfeed/prices/current?cc={}&cur={}&lang=en", cc.to_lowercase(), cur.to_lowercase());
+                o.clear();
                 read(ctx, &url, "product", cur, gmg, &mut o)
             };
             let mut tries = vec![cur, crate::world::home(&cc), "USD", "EUR", "GBP"];
@@ -184,7 +178,7 @@ fn load(ctx: &Ctx, shop: &str) -> Result<Vec<Value>> {
             let mut last = Ok(0);
             for c in tries {
                 last = ask(c);
-                if last.is_ok() {
+                if last.as_ref().is_ok_and(|n| *n > 0) {
                     break;
                 }
             }

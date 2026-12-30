@@ -77,7 +77,7 @@ async function getApp() {
     toast(e, true);
     b.disabled = false;
     b.textContent = T('Noch einmal versuchen', 'Try again');
-    b.after(h('button.link', { onclick: () => openUrl(S.app.url) }, T('Zur Download-Seite', 'Go to the download page')));
+    b.nextSibling || b.after(h('button.link', { onclick: () => openUrl(S.app.url) }, T('Zur Download-Seite', 'Go to the download page')));
   }
 }
 

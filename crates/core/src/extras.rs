@@ -284,7 +284,7 @@ fn price_of(i: &Value) -> (Option<f64>, Option<f64>) {
 }
 
 pub fn bundle(ctx: &Ctx, text: &str) -> Result<Value> {
-    let cur = ctx.region().1;
+    let cur = ctx.cash("steam");
     if let Some(u) = text.split_whitespace().find(|w| w.contains("store.steampowered.com/")) {
         let p: Vec<&str> = u.split(['/', '?']).collect();
         let at = |k: &str| p.iter().position(|x| *x == k).and_then(|i| p.get(i + 1)).and_then(|s| s.parse::<u64>().ok());

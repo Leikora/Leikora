@@ -10,6 +10,7 @@ use crate::{
 };
 use anyhow::{anyhow, bail, Context, Result};
 use serde_json::{json, Value};
+mod mates;
 mod moments;
 mod play;
 mod shops;
@@ -40,7 +41,7 @@ pub struct Engine {
     host: Arc<dyn Host>,
     conns: Vec<Arc<dyn Connector>>,
     running: Mutex<HashMap<String, (i64, bool)>>,
-    renewed: Mutex<HashMap<String, i64>>,
+    renewed: Mutex<HashMap<String, (i64, bool)>>,
     syncing: Mutex<std::collections::HashSet<String>>,
     shots: Mutex<(i64, HashMap<String, PathBuf>, Value)>,
     art: art::Art,
@@ -66,43 +67,6 @@ impl Engine {
     pub fn new(dir: PathBuf, host: Arc<dyn Host>, mock: Option<String>) -> Result<Arc<Self>> {
         std::fs::create_dir_all(&dir)?;
         let db = Arc::new(Db::open(&dir.join("bibliothek.db"))?);
-        let _ = db.del("secrets", "itad");
-        if let Some(mut s) = db.kv::<Value>("settings").filter(|s| s.get("proxy").is_some()) {
-            if let Some(o) = s.as_object_mut() {
-                o.remove("proxy");
-            }
-            let _ = db.set_kv("settings", &s);
-        }
-        if let Some(mut s) = db.kv::<Value>("settings").filter(|s| s["notify"].is_null()) {
-            s["notify"] = json!({});
-            for (old, new) in [("price_alerts", "price"), ("free_alerts", "free")] {
-                if s[old] == false {
-                    s["notify"][new] = json!("off")
-                }
-                if let Some(o) = s.as_object_mut() {
-                    o.remove(old);
-                }
-            }
-            let _ = db.set_kv("settings", &s);
-        }
-        if let Some(mut s) = db.kv::<Value>("settings").filter(|s| s.get("tray").is_some()) {
-            if s["tray"] == true {
-                s["on_close"] = json!("tray")
-            }
-            if let Some(o) = s.as_object_mut() {
-                o.remove("tray");
-            }
-            let _ = db.set_kv("settings", &s);
-        }
-        if let Some(mut s) = db.kv::<Value>("settings").filter(|s| s.get("sync_on_start").is_some()) {
-            if s["sync_on_start"] == false {
-                s["sync_hours"] = json!(-1)
-            }
-            if let Some(o) = s.as_object_mut() {
-                o.remove("sync_on_start");
-            }
-            let _ = db.set_kv("settings", &s);
-        }
         purchases::migrate(&db)?;
         db.prune_cache();
         let conns = platforms::builtin();
@@ -110,11 +74,7 @@ impl Engine {
         for id in db.entries()?.into_iter().map(|e| e.platform).filter(|p| !known.contains(p)).collect::<HashSet<_>>() {
             let _ = db.replace_platform(&id, &[]);
         }
-        let _ = db.del("kv", "plugins_enabled");
         db.drop_tokens();
-        for k in ["ggdeals", "egdata", "igdb", "igdb_token", "sgdb", "remote"] {
-            let _ = db.del("secrets", k);
-        }
         for (id, field) in [("xbox", "/refresh"), ("nintendo", "/session")] {
             if db.secret(id).is_some_and(|s| s.s(field).is_empty()) {
                 for (t, k) in [("secrets", id.to_string()), ("kv", format!("connected_{id}")), ("kv", format!("sync_{id}"))] {
@@ -177,7 +137,7 @@ impl Engine {
         self.ctx.db.kv("settings").unwrap_or(json!({}))
     }
     fn on(&self, k: &str) -> bool {
-        self.settings()[k].as_bool().unwrap_or(true)
+        self.saved()[k].as_bool().unwrap_or(true)
     }
 
     fn busy(&self, id: &str) -> Option<Busy<'_>> {
@@ -188,14 +148,16 @@ impl Engine {
     }
     fn renew(&self, id: &str) -> Result<()> {
         let mut last = self.renewed.lock().unwrap_or_else(|e| e.into_inner());
-        if last.get(id).is_some_and(|t| *t > sys::now() - 60) {
-            return Ok(());
+        if let Some((_, ok)) = last.get(id).filter(|l| l.0 > sys::now() - 60) {
+            return if *ok { Ok(()) } else { Err(AuthExpired.into()) };
+        }
+        if self.syncing.lock().unwrap_or_else(|e| e.into_inner()).contains(&format!("login_{id}")) {
+            return Err(AuthExpired.into());
         }
         let c = self.conn(id)?;
-        let p = self.host.web_login(&c.login(&self.ctx).context("Keine Anmeldung")?, true)?;
-        c.finish_login(&self.ctx, &p)?;
-        last.insert(id.into(), sys::now());
-        Ok(())
+        let r = self.host.web_login(&c.login(&self.ctx).context("Keine Anmeldung")?, true).and_then(|p| c.finish_login(&self.ctx, &p));
+        last.insert(id.into(), (sys::now(), r.is_ok()));
+        r
     }
     fn signed<T>(&self, id: &str, ask: impl Fn() -> Result<T>) -> Result<T> {
         match ask() {
@@ -205,6 +167,9 @@ impl Engine {
     }
 
     pub fn call(self: &Arc<Self>, m: &str, a: Value) -> Result<Value> {
+        if a["kept"] == true && ["browse", "calendar", "freebies", "gems", "store_home", "store_pool"].contains(&m) {
+            return Ok(crate::store::from_kept(|| self.dispatch(m, a)).unwrap_or_default());
+        }
         self.dispatch(m, a)
             .inspect_err(|e| report::note(&self.dir, &format!("{m}: {e:#}")))
             .map_err(|e| anyhow!(words::speak(&self.ctx.region().2, &format!("{e:#}"))))
@@ -214,7 +179,7 @@ impl Engine {
         Ok(match m {
             "state" => {
                 json!({"app": crate::APP_NAME, "version": env!("CARGO_PKG_VERSION"), "settings": self.settings(), "platforms": self.platforms(),
-                "running": self.running.lock().unwrap().keys().collect::<Vec<_>>(), "dir": self.dir.display().to_string(), "loose": sys::loose(), "discord": crate::discord::ready()})
+                "running": self.running.lock().unwrap().keys().collect::<Vec<_>>(), "dir": self.dir.display().to_string(), "loose": sys::loose(), "family": {"error": db.kv::<Value>("family_error"), "people": db.kv::<Vec<String>>("steam_family").map(|l| l.len())}, "discord": crate::discord::ready()})
             }
             "words" => json!(crate::lang::table(&self.ctx.region().2)),
             "lands" => crate::world::lands(),
@@ -229,7 +194,14 @@ impl Engine {
             "report" => json!(report::build(&self.ctx, &self.dir, &self.platforms(), &self.settings(), &a)),
             "save_report" => self.save_report(&arg(&a, "text")?)?,
             "sync" => {
-                self.sync(&arg(&a, "platform")?)?;
+                let id = arg(&a, "platform")?;
+                if a["again"] == true {
+                    let mut l = self.syncing.lock().unwrap_or_else(|e| e.into_inner());
+                    if l.contains(&id) {
+                        l.insert(format!("{id}+"));
+                    }
+                }
+                self.sync(&id)?;
                 let me = self.clone();
                 std::thread::spawn(move || {
                     let _ = me.hunt(&json!({}));
@@ -398,6 +370,15 @@ impl Engine {
             }
             "manual_edit" => self.manual_edit(&a)?,
             "friends" => self.signed("steam", || profile::friends(&self.ctx))?,
+            "players" => profile::players(&self.ctx, &arg(&a, "id")?)?,
+            "family_now" => {
+                let id = arg(&a, "id")?;
+                self.signed("steam", || profile::family_now(&self.ctx, &id))?
+            }
+            "mates" => self.mates(&a)?,
+            "mate_watch" => self.mate_watch(&texts(&a, "/ids"), a["on"] == true)?,
+            "mate_link" => self.mate_link(&texts(&a, "/ids"), a["on"] == true)?,
+            "mate_open" => self.mate_open(&arg(&a, "platform")?, &arg(&a, "id")?, &a.s("/name"))?,
             "radar" => radar::states(&self.ctx, &texts(&a, "/ids")),
             "dlc" => self.dlc(&arg(&a, "id")?)?,
             "dlc_own" => json!(self.dlc_own(a["ask"] == true)?),
@@ -409,6 +390,7 @@ impl Engine {
                 let id = arg(&a, "id")?;
                 self.signed("steam", || profile::friend_games(&self.ctx, &id))?
             }
+            "replay" => self.signed("steam", || profile::replay(&self.ctx))?,
             "me" => self.signed("steam", || profile::me(&self.ctx))?,
             "accounts" => self.accounts()?,
             "storage" => profile::storage(&self.ctx)?,
@@ -443,7 +425,7 @@ impl Engine {
                 json!(db.diary()?)
             }
             "store_pool" => store::pool(&self.ctx, &arg(&a, "shop")?)?,
-            "store_tags" => store::tags_of(&self.ctx, &a.arr("/ids").iter().filter_map(|i| i.as_str().map(str::to_string)).collect::<Vec<_>>()),
+            "store_tags" => store::tags_of(&self.ctx, &texts(&a, "/ids")),
             "open_store" => self.open_store(&arg(&a, "platform")?)?,
             "autostart" => {
                 if let Some(on) = a["on"].as_bool() {
@@ -496,6 +478,7 @@ impl Engine {
     fn login(&self, a: &Value) -> Result<Value> {
         let id = arg(a, "platform")?;
         let c = self.conn(&id)?;
+        let _open = self.busy(&format!("login_{id}"));
         let p = match a["text"].as_str() {
             Some(t) => c
                 .from_text(t)
@@ -508,6 +491,7 @@ impl Engine {
     }
     fn linked(&self, id: &str) -> Result<()> {
         self.ctx.db.set_kv(&format!("connected_{id}"), &true)?;
+        self.ctx.db.forget(&format!("mates_{id}"))?;
         let mut l = self.syncing.lock().unwrap();
         if l.contains(id) {
             l.insert(format!("{id}+"));
@@ -519,7 +503,7 @@ impl Engine {
         let db = &self.ctx.db;
         let id = arg(a, "platform")?;
         db.del("secrets", &id)?;
-        if db.kv::<bool>(&format!("connected_{id}")).unwrap_or(false) {
+        if self.connected(&id) {
             db.set_kv(&format!("was_{id}"), &true)?;
         }
         db.del("kv", &format!("connected_{id}"))?;
@@ -529,11 +513,15 @@ impl Engine {
         }
         db.forget(&format!("who_{id}"))?;
         db.forget(&format!("time_{id}_"))?;
+        db.forget(&format!("mates_{id}"))?;
+        db.del("secrets", &format!("{id}_session"))?;
         if id == "steam" {
             db.del("kv", "steam_ach")?;
-            for k in ["who", "mates", "rarest", "steam_own", "steam_own_out"] {
+            db.del("kv", "steam_family")?;
+            for k in ["who", "mates", "rarest", "steam_own", "steam_own_out", "family_now"] {
                 db.del("cache", k)?
             }
+            db.forget("replay_")?;
             db.forget("fgames_")?
         }
         let left: Vec<Entry> = db.entries()?.into_iter().filter(|e| e.platform == id && e.installed).collect();
@@ -665,7 +653,8 @@ impl Engine {
         if !self.connected("steam") {
             return Ok(false);
         }
-        let _one = self.renewed.lock().unwrap_or_else(|e| e.into_inner());
+        static ONE: Mutex<()> = Mutex::new(());
+        let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
         if db.cached("steam_own", 6 * 3600).is_some() {
             return Ok(true);
         }
@@ -748,6 +737,9 @@ impl Engine {
                 v[n] = a[n].clone()
             }
         }
+        if a["also"].is_array() {
+            v["also_at"] = json!(a["also_at"].as_i64().unwrap_or(sys::now()))
+        }
         if a.get("target").is_some() {
             v["notified"] = Value::Null
         } else {
@@ -781,10 +773,7 @@ impl Engine {
 
     fn open_dir(&self, a: &Value) -> Result<Value> {
         let db = &self.ctx.db;
-        let d = match a["which"].as_str() {
-            Some("game") => PathBuf::from(db.entry(&arg(a, "platform")?, &arg(a, "id")?)?.and_then(|e| e.install_dir).context("Kein Ordner bekannt")?),
-            _ => bail!("Unbekannter Ordner"),
-        };
+        let d = PathBuf::from(db.entry(&arg(a, "platform")?, &arg(a, "id")?)?.and_then(|e| e.install_dir).context("Kein Ordner bekannt")?);
         if !d.is_dir() {
             bail!("Den Ordner gibt es nicht mehr")
         }
@@ -800,6 +789,9 @@ impl Engine {
             s[n] = x.clone();
         }
         db.set_kv("settings", &s)?;
+        if !a["set"]["lang"].is_null() {
+            db.forget("epic_item_")?
+        }
         Ok(self.settings())
     }
 
@@ -842,13 +834,14 @@ impl Engine {
             .iter()
             .zip(infos)
             .map(|(c, i)| {
-                let on = self.ctx.db.kv::<bool>(&format!("connected_{}", i.id)).unwrap_or(false);
+                let on = self.connected(&i.id);
                 let mut v = json!(i);
                 for k in ["name", "note"] {
                     v[k] = json!(words::speak(&lang, &v.s(&format!("/{k}"))))
                 }
                 let c2 = n.get(&i.id).copied().unwrap_or_default();
                 v["connected"] = json!(on);
+                v["friends"] = json!(platforms::HAS_FRIENDS.contains(&i.id.as_str()));
                 v["shown"] = json!(shown.contains(&i.id));
                 v["was"] = json!(on || !i.login || self.ctx.db.kv::<bool>(&format!("was_{}", i.id)).unwrap_or(false));
                 v["client"] = json!(c.client().map(|c| sys::scheme_exe(c.scheme).is_some()));
@@ -899,7 +892,7 @@ impl Engine {
     }
     fn sync_inner(&self, id: &str, c: &dyn Connector) -> Result<Option<String>> {
         let ctx = &self.ctx;
-        let connected = ctx.db.kv::<bool>(&format!("connected_{id}")).unwrap_or(false);
+        let connected = self.connected(id);
         let inst = c.installed(ctx)?;
         let stale = (connected && c.refresh_by_window()).then(|| self.renew(id)).and_then(Result::err);
         let own = self.signed(id, || if connected && ctx.db.secret(id).is_none() { Err(AuthExpired.into()) } else { c.owned(ctx) });
@@ -918,7 +911,7 @@ impl Engine {
             }
             Err(e) => (self.stored(id)?, Some(format!("{e:#}"))),
         };
-        if connected && !ctx.db.kv::<bool>(&format!("connected_{id}")).unwrap_or(false) {
+        if connected && !self.connected(id) {
             ctx.db.del("secrets", id)?;
             ctx.db.replace_platform(id, &combine(vec![], inst))?;
             return Ok(None);
@@ -938,15 +931,18 @@ impl Engine {
     }
 
     fn accounts(&self) -> Result<Value> {
-        let l: Vec<_> = self.conns.iter().filter(|c| self.ctx.db.kv::<bool>(&format!("connected_{}", c.info().id)).unwrap_or(false)).collect();
+        let l: Vec<_> = self.conns.iter().filter(|c| self.connected(&c.info().id)).collect();
         Ok(json!(std::thread::scope(|t| {
             let jobs: Vec<_> = l
                 .iter()
                 .map(|c| {
                     t.spawn(move || {
                         let id = c.info().id;
-                        let mut v =
-                            store::cached(&self.ctx, &format!("who_{id}"), 86400, || c.me(&self.ctx)).ok().filter(Value::is_object).unwrap_or(json!({}));
+                        let mut v = store::cached(&self.ctx, &format!("who_{id}"), 86400, || c.me(&self.ctx))
+                            .ok()
+                            .or_else(|| self.ctx.db.cached(&format!("who_{id}"), 14 * 86400))
+                            .filter(Value::is_object)
+                            .unwrap_or(json!({}));
                         v["p"] = json!(id);
                         v
                     })
@@ -958,12 +954,14 @@ impl Engine {
 
     fn put_entries(&self, id: &str, mut new: Vec<Entry>) -> Result<()> {
         let ctx = &self.ctx;
+        let _edit = ctx.db.edit();
         let old: Vec<_> = ctx.db.entries()?.into_iter().filter(|e| e.platform == id).collect();
+        if ["manual", "disc"].contains(&id) {
+            new = old.clone()
+        }
         let started = sys::started();
-        let helper =
-            |p: &str| ["unins", "setup", "install", "redist", "crash", "update"].iter().any(|w| p.rsplit('\\').next().unwrap_or(p).to_lowercase().contains(w));
         for e in &mut new {
-            let run = e.install_dir.as_ref().and_then(|d| started.iter().filter(|s| sys::under(&s.0, d) && !helper(&s.0)).map(|s| s.1).max());
+            let run = e.install_dir.as_ref().and_then(|d| started.iter().filter(|s| sys::under(&s.0, d) && !sys::helper(&s.0)).map(|s| s.1).max());
             let before = old.iter().find(|o| o.id == e.id).and_then(|o| o.last_played);
             e.last_played = [e.last_played, run, before].into_iter().flatten().filter(|t| *t > 0 && *t <= sys::now() + 86400).max()
         }
@@ -988,8 +986,7 @@ impl Engine {
     }
 
     fn pull_wishes(&self, id: &str, c: &dyn Connector, silent: bool) -> Result<Option<usize>> {
-        let db = &self.ctx.db;
-        let connected = || db.kv::<bool>(&format!("connected_{id}")).unwrap_or(false);
+        let connected = || self.connected(id);
         if !self.on("import_wishlist") || !connected() {
             return Ok(None);
         }
@@ -1081,7 +1078,10 @@ impl Engine {
         let (facts, paid, codes) = (profile::facts(&self.ctx), purchases::per_game(&self.ctx), purchases::codes(&self.ctx));
         let times: HashMap<String, Value> = db.cached_all("len_")?.into_iter().collect();
         let mut own: HashMap<(String, String), (i64, i64)> = HashMap::new();
-        for (k, p, s, l) in db.session_totals()? {
+        let mut timed: HashMap<String, (i64, i64)> = HashMap::new();
+        for (k, p, s, l, i) in db.session_totals()? {
+            let t = timed.entry(k.clone()).or_default();
+            *t = (t.0 + s, t.1 + i);
             own.insert((k, p), (s, l));
         }
         let ends: HashMap<(String, String), i64> = db.play_ends()?.into_iter().map(|p| ((p.0, p.1), p.2)).collect();
@@ -1092,7 +1092,7 @@ impl Engine {
         Ok(json!(g.into_iter().map(|(k, mut es)| {
             let m = meta.get(&k).cloned().unwrap_or(json!({}));
             let pref = m.s("/prefer");
-            es.sort_by_key(|e| (e.platform != pref, !e.installed, e.console, e.cover.is_none(), e.platform.clone()));
+            es.sort_by_key(|e| (e.platform != pref, !e.installed, e.lent(), e.console, e.cover.is_none(), e.platform.clone()));
             let (mut min, mut last) = (0u64, 0i64);
             for i in 0..es.len() {
                 let p = es[i].platform.clone();
@@ -1109,7 +1109,7 @@ impl Engine {
             let (since, first, recent, plays) = (num("since").into_iter().min(), num("first").into_iter().min(), num("recent").iter().sum::<i64>(), num("plays").iter().sum::<i64>());
             let pick = |f: fn(&Entry) -> &Option<String>| es.iter().find_map(|e| f(e).clone());
             json!({"key": k, "title": es[0].title, "cover": m["cover"].as_str().map(str::to_string).or_else(|| pick(|e| &e.cover)), "hero": m["hero"].as_str().map(str::to_string).or_else(|| pick(|e| &e.hero)), "installed": es.iter().any(|e| e.installed),
-                "minutes": min, "last": last, "since": since, "first": first, "recent": recent, "plays": plays, "favorite": m["favorite"] == true, "hidden": m["hidden"] == true, "auto": m["auto"], "tags": m["tags"].as_array().cloned().unwrap_or_default(), "note": m["note"], "prefer": pref, "status": m["status"], "done_at": m["done_at"], "rating": m["rating"], "paid": paid.get(&k).map(|p| &p.0), "code": codes.get(&k), "extra": paid.get(&k).map_or(0.0, |p| p.1), "prep": m["prep"], "own": json!({"cover": m["cover"], "hero": m["hero"]}), "time": times.get(&k).map(|t| t["main"].clone()),
+                "minutes": min, "timed": timed.get(&k).map(|t| [t.0 / 60, t.1 / 60]), "untimed": m["untimed"] == true, "last": last, "since": since, "first": first, "recent": recent, "plays": plays, "favorite": m["favorite"] == true, "hidden": m["hidden"] == true, "auto": m["auto"], "tags": m["tags"].as_array().cloned().unwrap_or_default(), "note": m["note"], "prefer": pref, "status": m["status"], "done_at": m["done_at"], "rating": m["rating"], "paid": paid.get(&k).map(|p| &p.0), "code": codes.get(&k), "extra": paid.get(&k).map_or(0.0, |p| p.1), "prep": m["prep"], "own": json!({"cover": m["cover"], "hero": m["hero"]}), "time": times.get(&k).map(|t| t["main"].clone()),
                 "ach": es.iter().filter(|e| e.extra["ach"].is_array()).map(|e| json!({
                     "p": e.platform, "got": e.extra["ach"][0], "all": e.extra["ach"][1], "platinum": e.extra["platinum"], "score": e.extra["score"][0]
                 })).collect::<Vec<_>>(),

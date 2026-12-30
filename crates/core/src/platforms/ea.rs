@@ -24,6 +24,7 @@ const TIMES: &str =
     "query($slugs:[String!]!,$n:Int!){me{recentGames(gameSlugs:$slugs,paging:{limit:$n}){items{gameSlug lastSessionEndDate totalPlayTimeSeconds}}}}";
 const GRAPH: &str = "https://service-aggregation-layer.juno.ea.com/graphql";
 
+const FRIENDS: &str = "query{me{friends{items{player{pd psd displayName uniqueName nickname avatar{medium{path}}}}}}}";
 const ACHIEVEMENTS: &str = "query($o:String!,$p:String!,$l:Locale!){achievements(offerId:$o,playerPsd:$p,showHidden:true,locale:$l){id achievements{id name description awardCount date}}}";
 
 fn ask(ctx: &Ctx, tok: &str, query: &str, vars: Value) -> Result<Value> {
@@ -148,6 +149,21 @@ impl Connector for Ea {
     fn me(&self, ctx: &Ctx) -> Result<Value> {
         let tok = ctx.db.secret("ea").ok_or(AuthExpired)?.s("/token");
         Ok(json!({"name": ask(ctx, &tok, "query{me{player{psd displayName}}}", json!({}))?.at("/me/player/displayName")}))
+    }
+    fn friends(&self, ctx: &Ctx) -> Result<Option<Vec<Friend>>> {
+        let Some(s) = ctx.db.secret("ea") else { return Ok(None) };
+        let v = ask(ctx, &s.s("/token"), FRIENDS, json!({}))?;
+        if v["me"].is_null() {
+            return Err(AuthExpired.into());
+        }
+        let Some(l) = v.at("/me/friends/items").as_array() else { bail!("EA hat keine Freundesliste geschickt") };
+        let name = |p: &Value| [p.s("/displayName"), p.s("/uniqueName"), p.s("/nickname")].into_iter().find(|n| !n.is_empty()).unwrap_or_default();
+        Ok(Some(
+            l.iter()
+                .map(|f| &f["player"])
+                .map(|p| Friend { id: p.s("/pd"), name: name(p), avatar: Some(p.s("/avatar/medium/path")).filter(|u| !u.is_empty()), ..Default::default() })
+                .collect(),
+        ))
     }
     fn achievements(&self, ctx: &Ctx, e: &Entry) -> Result<Vec<Value>> {
         let tok = ctx.db.secret("ea").ok_or(AuthExpired)?.s("/token");

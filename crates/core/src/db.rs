@@ -27,6 +27,7 @@ impl Db {
              CREATE INDEX IF NOT EXISTS p_key ON prices(key);
              CREATE TABLE IF NOT EXISTS wishlist(key TEXT PRIMARY KEY, json TEXT NOT NULL);",
         )?;
+        let _ = c.execute("ALTER TABLE sessions ADD COLUMN idle INTEGER NOT NULL DEFAULT 0", []);
         Ok(Self(Mutex::new(c), Mutex::new(())))
     }
     pub fn c(&self) -> MutexGuard<'_, Connection> {
@@ -105,6 +106,11 @@ impl Db {
         Ok(())
     }
 
+    pub fn renew_secret(&self, key: &str, v: &Value) -> Result<()> {
+        self.c().execute("UPDATE secrets SET data=? WHERE key=?", params![crate::sys::protect(v.to_string().as_bytes())?, key])?;
+        Ok(())
+    }
+
     pub fn cached(&self, key: &str, max_age: i64) -> Option<Value> {
         let (at, j): (i64, String) = self.c().query_row("SELECT at,json FROM cache WHERE key=?", [key], |r| Ok((r.get(0)?, r.get(1)?))).optional().ok()??;
         if crate::sys::now() - at > max_age {
@@ -131,6 +137,9 @@ impl Db {
             "DELETE FROM kv WHERE (key LIKE 'sync_%' OR key LIKE 'told_%' OR key='notices') AND (json LIKE '%access_token=%' OR json LIKE '%refresh_token=%' OR json LIKE '%client_secret=%')",
             [],
         );
+    }
+    pub fn age_cache(&self, secs: i64) {
+        let _ = self.c().execute("UPDATE cache SET at=at-?", [secs]);
     }
     pub fn prune_cache(&self) {
         let _ = self.c().execute("DELETE FROM cache WHERE at < ?", [crate::sys::now() - 60 * 86400]);
@@ -199,8 +208,8 @@ impl Db {
         Ok(self.c().query_row("SELECT EXISTS(SELECT 1 FROM seen WHERE platform=?)", [platform], |r| r.get(0))?)
     }
 
-    pub fn sessions(&self) -> Result<Vec<(String, String, i64, i64)>> {
-        self.rows4("SELECT key,platform,start,secs FROM sessions ORDER BY start")
+    pub fn sessions(&self) -> Result<Vec<(String, String, i64, i64, i64)>> {
+        self.rows5("SELECT key,platform,start,secs,idle FROM sessions ORDER BY start")
     }
 
     pub fn plays(&self) -> Result<Vec<(String, String, i64, i64)>> {
@@ -253,15 +262,18 @@ impl Db {
         c.execute("INSERT INTO sessions(key,platform,start,secs) VALUES(?,?,?,?)", params![key, platform, start, secs])?;
         Ok(c.last_insert_rowid())
     }
-    pub fn set_session(&self, id: i64, secs: i64) -> Result<()> {
-        self.c().execute("UPDATE sessions SET secs=? WHERE id=?", [secs, id])?;
+    pub fn set_session(&self, id: i64, secs: i64, idle: i64) -> Result<()> {
+        self.c().execute("UPDATE sessions SET secs=?,idle=? WHERE id=?", [secs, idle, id])?;
         Ok(())
     }
 
-    pub fn session_totals(&self) -> Result<Vec<(String, String, i64, i64)>> {
+    pub fn session_totals(&self) -> Result<Vec<(String, String, i64, i64, i64)>> {
+        self.rows5("SELECT key,platform,SUM(secs),MAX(start),SUM(idle) FROM sessions GROUP BY key,platform")
+    }
+    fn rows5(&self, q: &str) -> Result<Vec<(String, String, i64, i64, i64)>> {
         let c = self.c();
-        let mut s = c.prepare("SELECT key,platform,SUM(secs),MAX(start) FROM sessions GROUP BY key,platform")?;
-        let v = s.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?.flatten().collect();
+        let mut s = c.prepare(q)?;
+        let v = s.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))?.flatten().collect();
         Ok(v)
     }
 }

@@ -94,11 +94,8 @@ fn product(ctx: &Ctx, slug: &str) -> Result<Value> {
 pub fn tag(name: &str) -> Option<u64> {
     TAGS.iter().find(|t| t.0 == name).map(|t| t.1)
 }
-fn locale(ctx: &Ctx) -> &'static str {
-    ctx.epic_lang()
-}
 fn link(ctx: &Ctx, slug: &str) -> String {
-    format!("https://store.epicgames.com/{}/p/{slug}", locale(ctx))
+    format!("https://store.epicgames.com/{}/p/{slug}", ctx.epic_lang())
 }
 
 pub fn ask(ctx: &Ctx, wishes: Vec<Value>) -> Result<Vec<(Vec<Value>, u64)>> {
@@ -107,7 +104,7 @@ pub fn ask(ctx: &Ctx, wishes: Vec<Value>) -> Result<Vec<(Vec<Value>, u64)>> {
         .into_iter()
         .map(|mut v| {
             v["country"] = json!(cc);
-            v["locale"] = json!(locale(ctx));
+            v["locale"] = json!(ctx.epic_lang());
             if v["count"].is_null() {
                 v["count"] = json!(STEP)
             }
@@ -140,14 +137,14 @@ pub fn item(ctx: &Ctx, e: &Value) -> Option<Value> {
     let names: Vec<&str> = TAGS.iter().filter(|t| own.contains(&t.1)).map(|t| t.0).collect();
     Some(json!({
         "title": e["title"], "epic": slug, "image": img(&["OfferImageWide", "DieselStoreFrontWide", "featuredMedia"]), "short": e["description"],
-        "price": Some(now).filter(|_| out || reg > 0.0), "regular": reg, "cut": cut(now, reg), "currency": p["currencyCode"], "shop": "Epic Games Store",
+        "price": (out || reg > 0.0).then_some(now), "regular": reg, "cut": cut(now, reg), "currency": p["currencyCode"], "shop": "Epic Games Store",
         "url": link(ctx, &slug), "drm": ["Epic"], "date": date, "t": crate::browse::steam_tags(&names), "g": names
     }))
 }
 
 fn find(ctx: &Ctx, text: &str) -> Result<Vec<Value>> {
     let (cc, _, lo) = ctx.region();
-    let v = store::cached(ctx, &format!("epic_find_{cc}_{lo}_{}", norm(text)), 3 * 3600, || {
+    let v = store::cached_for(ctx, &format!("epic_find_{cc}_{lo}_{}", norm(text)), 3 * 3600, 86400, || {
         Ok(Value::Array(ask(ctx, vec![json!({"keywords": text, "count": 20})])?.remove(0).0))
     })?;
     Ok(v.as_array().cloned().unwrap_or_default())
@@ -268,7 +265,7 @@ fn trailers(ctx: &Ctx, images: &[Value]) -> Vec<Value> {
     let ids: Vec<String> = l.iter().map(|x| x.0.clone()).collect();
     let q = format!(
         "query videos{{Video{{{}}}}}",
-        part(&|n, i| format!("v{n}:fetchVideoByLocale(videoId:\"{i}\",locale:\"{}\"){{recipe mediaRefId}}", locale(ctx)), &ids)
+        part(&|n, i| format!("v{n}:fetchVideoByLocale(videoId:\"{i}\",locale:\"{}\"){{recipe mediaRefId}}", ctx.epic_lang()), &ids)
     );
     let v = gql(ctx, &q, json!({})).unwrap_or_default();
     let refs: Vec<(usize, String)> = (0..l.len())
@@ -305,7 +302,7 @@ fn trailers(ctx: &Ctx, images: &[Value]) -> Vec<Value> {
 }
 
 fn full(ctx: &Ctx, ns: &str) -> Result<Value> {
-    let lo = locale(ctx);
+    let lo = ctx.epic_lang();
     store::cached(ctx, &format!("epic_d_{ns}_{lo}"), 3 * 86400, || {
         let v = gql(ctx, DETAIL, json!({"s": ns, "l": lo}))?;
         let mut c = serde_json::Map::new();

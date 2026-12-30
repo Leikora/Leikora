@@ -29,7 +29,7 @@ fn learn(ctx: &Ctx, ids: &[String]) -> Map<String, Value> {
         ids.iter().filter(|i| old.get(*i).is_none_or(|k| k["at"].as_i64() < Some(now - 20 * 3600))).collect::<HashSet<_>>().into_iter().collect();
     for part in want.chunks(50) {
         let Ok(l) = steam_api::items(ctx, part, json!({"include_release": true, "include_related_items": true})) else { break };
-        let _edit = ctx.db.edit();
+        let edit = ctx.db.edit();
         let mut all = known(ctx);
         for i in l.iter().filter(|i| i["release"].is_object()) {
             let id = i.s("/appid");
@@ -44,6 +44,7 @@ fn learn(ctx: &Ctx, ids: &[String]) -> Map<String, Value> {
             all.entry((*i).clone()).or_insert(json!({}))["at"] = json!(now)
         }
         let _ = ctx.db.set_kv("radar", &all);
+        drop(edit);
         if !ctx.http.mocked() {
             std::thread::sleep(std::time::Duration::from_millis(150))
         }
@@ -172,7 +173,7 @@ pub fn dlc(ctx: &Ctx, id: &str) -> Result<Value> {
 
 pub fn round(ctx: &Ctx, ids: &[String]) -> Result<Value> {
     let mut libs: Vec<(String, HashMap<String, u64>)> = vec![];
-    let mine = ctx.db.entries()?.into_iter().filter(|e| e.platform == "steam");
+    let mine = ctx.db.entries()?.into_iter().filter(|e| e.platform == "steam" && !e.lent());
     libs.push(("me".into(), mine.map(|e| (e.id, e.playtime_min)).collect()));
     let mut closed = vec![];
     for id in ids.iter().take(6) {

@@ -119,6 +119,7 @@ const choice = (key, list, then) => {
   return h(
     'select',
     {
+      'aria-label': { lang: T('Sprache', 'Language'), country: T('Land', 'Country'), currency: T('Währung', 'Currency') }[key],
       onchange: async e => {
         await save({ [key]: e.target.value });
         await then?.();
@@ -129,6 +130,16 @@ const choice = (key, list, then) => {
     l.map(([v, t]) => h('option', { value: v, selected: !S.set.auto?.[key] && v === S.set[key] }, t))
   );
 };
+const familyText = () => {
+  const { error, people } = S.st.family || {};
+  if (error) return T('Steam hat die Liste zuletzt nicht geliefert: ', 'Steam did not send the list last time: ') + error;
+  return (
+    T(
+      'Geteilte Spiele stehen mit Besitzer in der Bibliothek, zählen aber nicht als gekauft.',
+      'Shared games appear in the library with their owner, but do not count as bought.'
+    ) + (people > 1 ? ' ' + T(`Deine Familie hat ${people} Mitglieder.`, X`Your family has ${people} members.`) : '')
+  );
+};
 const language = () =>
   opt(
     T('Sprache', 'Language'),
@@ -137,6 +148,8 @@ const language = () =>
       applyTheme();
       await loadState();
       await loadMine().catch(() => {});
+      loadAlarm();
+      drawBell();
     })
   );
 const country = () => {
@@ -253,6 +266,7 @@ function desk() {
     'button.btn',
     {
       onclick: () => {
+        key.disabled = true;
         key.textContent = T('Tasten drücken …', 'Press keys …');
         const f = guard(async e => {
           e.preventDefault();
@@ -385,17 +399,44 @@ const TABS = {
     () => T('Allgemein', 'General'),
     box =>
       box.append(
+        h('h2.sect', {}, T('Sprache und Region', 'Language and region')),
         language(),
-        opt(
-          T('Klingt etwas komisch?', 'Does something sound odd?'),
-          T(
-            'Klick auf den Text in Leikora, schreib es besser und schick es über GitHub.',
-            'Click the text in Leikora, write it better and send it through GitHub.'
-          ),
-          h('button.btn', { onclick: startTalk }, T('Übersetzung verbessern', 'Improve the translation'))
-        ),
         ...country(),
-        syncEvery(),
+        h('h2.sect', {}, T('Start und Fenster', 'Start and window')),
+        ...desk(),
+        check(
+          'sofa_start',
+          T('Im Sofa-Modus starten', 'Start in sofa mode'),
+          T(
+            'Leikora öffnet sich im Vollbild und lässt sich ganz mit dem Controller bedienen. F11 wechselt jederzeit.',
+            'Leikora opens full screen and can be used entirely with a controller. F11 switches at any time.'
+          ),
+          null,
+          true
+        )
+      ),
+  ],
+  play: [
+    () => T('Spielen und Bibliothek', 'Playing and library'),
+    box =>
+      box.append(
+        h('h2.sect', {}, T('Beim Spielen', 'While playing')),
+        check(
+          'watch_play',
+          T('Spielzeit immer messen', 'Always measure playtime'),
+          T(
+            'Zählt auch, wenn du ein Spiel im Launcher oder auf dem Desktop startest. Leikora muss dafür laufen, der Infobereich neben der Uhr genügt.',
+            'Counts even when you start a game from its launcher or the desktop. Leikora has to be running, the notification area is enough.'
+          )
+        ),
+        check(
+          'idle_apart',
+          T('Leerlauf getrennt zählen', 'Count idle time separately'),
+          T(
+            'Ohne Eingabe oder mit dem Spiel im Hintergrund gilt die Zeit nach zehn Minuten nicht als gespielt. Spielzeiten der Plattformen bleiben, wie sie sind.',
+            'With no input, or with the game in the background, time stops counting as played after ten minutes. Playtimes from the platforms stay as they are.'
+          )
+        ),
         check(
           'close_client',
           T('Client nach dem Spielen schließen', 'Close the client after playing'),
@@ -403,20 +444,6 @@ const TABS = {
             'Nur wenn dieses Programm ihn gestartet hat, 45 Sekunden nach Spielende. Laufende Downloads im Client brechen dabei ab.',
             'Only if this app started it, 45 seconds after the game ends. Downloads in the client will stop.'
           )
-        ),
-        ...desk(),
-        check(
-          'season',
-          T('Regal zur Jahreszeit', 'Seasonal shelf'),
-          T(
-            'Zeigt über deinen Spielen passende zur Jahreszeit, im Oktober zum Beispiel zum Gruseln.',
-            'Shows games from your library that fit the season, such as spooky ones in October.'
-          )
-        ),
-        check(
-          'miles_on',
-          T('Meilensteine feiern', 'Celebrate milestones'),
-          T('Eine kleine Gratulation, etwa zur 100. Stunde in einem Spiel.', 'A small congratulation, such as for your 100th hour in a game.')
         ),
         S.st.discord
           ? check(
@@ -431,6 +458,20 @@ const TABS = {
             )
           : '',
         check(
+          'miles_on',
+          T('Meilensteine feiern', 'Celebrate milestones'),
+          T('Eine kleine Gratulation, etwa zur 100. Stunde in einem Spiel.', 'A small congratulation, such as for your 100th hour in a game.')
+        ),
+        h('h2.sect', {}, T('In der Bibliothek', 'In the library')),
+        P('steam').connected
+          ? check('family', T('Spiele der Steam-Familie zeigen', 'Show games from your Steam family'), familyText(), () =>
+              api('sync', { platform: 'steam', again: true }).then(async () => {
+                await Promise.all([loadState(), loadLib()]);
+                if (hist[pos].view === 'settings') redo();
+              })
+            )
+          : '',
+        check(
           'series',
           T('Spielereihen anzeigen', 'Show game series'),
           T(
@@ -439,35 +480,13 @@ const TABS = {
           )
         ),
         check(
-          'sofa_start',
-          T('Im Sofa-Modus starten', 'Start in sofa mode'),
+          'season',
+          T('Regal zur Jahreszeit', 'Seasonal shelf'),
           T(
-            'Leikora öffnet sich im Vollbild und lässt sich ganz mit dem Controller bedienen. F11 wechselt jederzeit.',
-            'Leikora opens full screen and can be used entirely with a controller. F11 switches at any time.'
-          ),
-          null,
-          true
-        ),
-        opt(
-          T('Einrichtung', 'Setup'),
-          T('Führt noch einmal durch Aussehen, Konten und Schnellstart.', 'Walks you through appearance, accounts and quick start again.'),
-          h(
-            'button.btn',
-            {
-              onclick: () => {
-                WZ.n = 0;
-                go('setup');
-              },
-            },
-            T('Assistent öffnen', 'Open assistant')
+            'Zeigt über deinen Spielen passende zur Jahreszeit, im Oktober zum Beispiel zum Gruseln.',
+            'Shows games from your library that fit the season, such as spooky ones in October.'
           )
-        ),
-        opt(
-          T('Rundgang', 'Tour'),
-          T('Zeigt dir in einer Minute, wo du was findest.', 'Shows you where to find things in one minute.'),
-          h('button.btn', { onclick: tour }, T('Tour starten', 'Start the tour'))
-        ),
-        opt(T('Datenordner', 'Data folder'), S.st.dir, null)
+        )
       ),
   ],
   platforms: [
@@ -559,6 +578,7 @@ const TABS = {
             'Installed games are found automatically. To see your whole collection, sign in on the provider’s own page. This app never sees your password.'
           )
         ),
+        syncEvery(),
         ...[
           [
             p => p.login,
@@ -576,7 +596,7 @@ const TABS = {
               'Leikora reads these games straight from the launcher on this PC. No sign-in needed.'
             ),
           ],
-        ].flatMap(([f, t, x]) => [h('h2', {}, t), h('p.muted', {}, x), h('div.list2', {}, S.plats.filter(p => !LOCAL.includes(p.id) && f(p)).map(row))]),
+        ].flatMap(([f, t, x]) => [h('h2.sect', {}, t), h('p.muted', {}, x), h('div.list2', {}, S.plats.filter(p => !LOCAL.includes(p.id) && f(p)).map(row))]),
         emulators()
       );
     },
@@ -611,6 +631,7 @@ const TABS = {
             type: 'range',
             min: 110,
             max: 260,
+            'aria-label': T('Größe der Titelbilder', 'Cover size'),
             value: S.set.cover || 152,
             oninput: e => {
               S.set.cover = +e.target.value;
@@ -710,7 +731,7 @@ const TABS = {
           T('Wird bei gleichem Preis vorausgewählt.', 'Preselected when prices tie.'),
           h(
             'select',
-            { onchange: e => save({ shop: e.target.value }) },
+            { 'aria-label': T('Lieblingsshop', 'Favourite shop'), onchange: e => save({ shop: e.target.value }) },
             h('option', { value: '' }, '–'),
             [...new Set([...S.plats.filter(p => p.shops.length).map(p => p.id), ...Object.keys(DEALERS)])]
               .filter(shown)
@@ -751,6 +772,34 @@ const TABS = {
             'Asks GitHub once a day. Nothing is installed unless you click it.'
           )
         ),
+        h('h2.sect', {}, T('Hilfe', 'Help')),
+        opt(
+          T('Rundgang', 'Tour'),
+          T('Zeigt dir in einer Minute, wo du was findest.', 'Shows you where to find things in one minute.'),
+          h('button.btn', { onclick: tour }, T('Tour starten', 'Start the tour'))
+        ),
+        opt(
+          T('Einrichtung', 'Setup'),
+          T('Führt noch einmal durch Aussehen, Konten und Schnellstart.', 'Walks you through appearance, accounts and quick start again.'),
+          h(
+            'button.btn',
+            {
+              onclick: () => {
+                WZ.n = 0;
+                go('setup');
+              },
+            },
+            T('Assistent öffnen', 'Open assistant')
+          )
+        ),
+        opt(
+          T('Klingt etwas komisch?', 'Does something sound odd?'),
+          T(
+            'Klick auf den Text in Leikora, schreib es besser und schick es über GitHub.',
+            'Click the text in Leikora, write it better and send it through GitHub.'
+          ),
+          h('button.btn', { onclick: startTalk }, T('Übersetzung verbessern', 'Improve the translation'))
+        ),
         opt(
           T('Etwas klappt nicht?', 'Something not working?'),
           T(
@@ -760,10 +809,16 @@ const TABS = {
           h('button.btn', { onclick: reportDialog }, T('Fehlerbericht erstellen', 'Create error report'))
         ),
         opt(
+          T('Neu in dieser Version', 'New in this version'),
+          T('Das Wichtigste aus dem letzten Update.', 'The highlights of the last update.'),
+          h('button.btn', { onclick: () => showNews() }, T('Neuerungen zeigen', 'Show what is new'))
+        ),
+        opt(
           T('Quelltext und Versionen', 'Source code and versions'),
           'github.com/Leikora/Leikora',
           h('button.btn', { onclick: () => openUrl('https://github.com/Leikora/Leikora') }, T('GitHub öffnen', 'Open GitHub'))
         ),
+        opt(T('Datenordner', 'Data folder'), S.st.dir, null),
         speedRow(),
         h('h2.sect', {}, T('Rechtliches', 'Legal')),
         h('p', {}, T('Freie Software unter der GPL 3.0, ohne Gewähr.', 'Free software under the GPL 3.0, without warranty.')),
@@ -798,7 +853,9 @@ function settings(main, tab, top) {
       h(
         'nav',
         {},
-        Object.entries(TABS).map(([k, [t]]) => h('button', { class: k === tab ? 'on' : '', onclick: () => go('settings', k) }, t()))
+        Object.entries(TABS).map(([k, [t]]) =>
+          h('button', { class: k === tab ? 'on' : '', 'aria-current': k === tab ? 'page' : null, onclick: () => go('settings', k) }, t())
+        )
       ),
       sc
     )

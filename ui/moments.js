@@ -79,7 +79,7 @@ async function loadAlarm() {
     const at = clockAt(...a.clock.split(':').map(Number));
     if (Math.abs(at - a.at) > 60) await api('alarm', { ...a, at: Math.round(at) }).catch(() => {});
   }
-  S.alarm = a?.at ? a : null;
+  S.alarm = a?.at || a?.snooze ? { ...a, at: a.snooze || a.at } : null;
   const b = $('#alarm');
   b.title = S.alarm ? T('Zeitwecker um ', 'Time reminder at ') + timeOf(S.alarm.at) : T('Zeitwecker', 'Time reminder');
   b.setAttribute('aria-label', b.title);
@@ -98,7 +98,7 @@ function rung(p) {
         : T(`Es ist ${timeOf(now())}.`, X`It is ${timeOf(now())}.`)
     ),
     [
-      [T('Noch 10 Minuten', '10 more minutes'), () => api('alarm', { at: Math.round(now()) + 600, snooze: true, daily: !!p.daily }).then(() => {})],
+      [T('Noch 10 Minuten', '10 more minutes'), () => api('alarm', { at: Math.round(now()) + 600, snooze: true, daily: !!p.daily }).then(loadAlarm)],
       [T('Alles klar', 'Got it'), null, 'pri'],
     ]
   );
@@ -112,7 +112,7 @@ const MILES = {
 };
 const reached = (l, v) => l.filter(x => v >= x).at(-1) || 0;
 function milesNow() {
-  const l = S.lib.filter(g => !g.hidden),
+  const l = S.lib.filter(kept),
     out = {
       done: reached(MILES.done, l.filter(g => g.status === 'done').length),
       all: reached(MILES.all, l.reduce((a, g) => a + g.minutes, 0) / 60),
@@ -177,19 +177,79 @@ const troubleText = id =>
     `${SHORT[id] || P(id).name} hat gerade Probleme, es liegt nicht an dir.`,
     X`${SHORT[id] || P(id).name} is having problems right now, it is not your fault.`
   );
+const offline = () => !navigator.onLine || !!S.health?.offline;
+const inStore = () => hist[pos] && rootOf(hist[pos].view) === 'store';
+const checkNet = () => {
+  if (offline() || now() - (S.netAt || 0) < 30) return;
+  S.netAt = now();
+  loadHealth(true).catch(() => {});
+};
+function netBar() {
+  $('.netbar')?.remove();
+  const sc = $('#main .scroll');
+  if (!sc || !offline() || !inStore()) return;
+  sc.prepend(
+    h(
+      'div.netbar',
+      { role: 'status' },
+      ico('info'),
+      h(
+        'div',
+        {},
+        h('b', {}, T('Du bist offline', 'You are offline')),
+        h(
+          'p.muted',
+          {},
+          T(
+            'Ohne Internet kommen keine Preise, Angebote und Suchergebnisse. Was du noch siehst, ist der zuletzt gespeicherte Stand. Installierte Spiele starten weiterhin aus der Bibliothek.',
+            'Without internet there are no prices, deals or search results. Anything you still see is what was saved last. Installed games still start from your library.'
+          )
+        )
+      ),
+      h(
+        'button.btn',
+        {
+          onclick: once(async () => {
+            await loadHealth(true);
+            if (offline()) toast(T('Immer noch keine Verbindung', 'Still no connection'), true);
+          }),
+        },
+        T('Nochmal versuchen', 'Try again')
+      )
+    )
+  );
+}
+function netTurn(was) {
+  if (was === offline()) return;
+  if (!was) return netBar();
+  words();
+  if (inStore()) redo();
+  else netBar();
+}
+addEventListener('offline', () => {
+  netBar();
+  foot();
+});
+addEventListener('online', () => {
+  loadHealth(true)
+    .then(() => $('.netbar') && netTurn(true))
+    .catch(() => {});
+});
 const newHealth = v => {
-  const sig = JSON.stringify(v);
+  const was = offline(),
+    sig = JSON.stringify(v);
   if (sig !== S.healthSig) {
     S.healthAt = now();
     setTimeout(foot, 31000);
   }
   [S.health, S.healthSig] = [v, sig];
   foot();
+  netTurn(was);
 };
 const loadHealth = fresh => api('health', { fresh: !!fresh }).then(newHealth);
 const troubleLine = () => {
   if (now() - (S.healthAt || 0) > 30) return null;
-  if (S.health?.offline) return h('span.trouble', {}, ico('info'), T('Keine Verbindung zum Internet', 'No internet connection'));
+  if (offline()) return h('span.trouble', {}, ico('info'), T('Keine Verbindung zum Internet', 'No internet connection'));
   const l = Object.keys(S.health?.shops || {}).filter(id => P(id).connected);
   if (!l.length) return null;
   return h(
@@ -273,11 +333,12 @@ const linkOf = g => 'leikora://play/' + encodeURIComponent(g.key);
 const iconOf = async g => {
   for (const u of [boxOf(g)[0], ...covers(g)].filter(safeImg)) {
     try {
-      const i = await new Promise(async (ok, no) => {
+      const src = await api('image_data', { url: u }),
+        i = await new Promise((ok, no) => {
           const i = new Image();
           i.onload = () => ok(i);
           i.onerror = no;
-          i.src = await api('image_data', { url: u }).catch(no);
+          i.src = src;
         }),
         c = h('canvas', { width: 256, height: 256 }),
         x = c.getContext('2d'),

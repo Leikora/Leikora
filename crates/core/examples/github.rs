@@ -9,6 +9,7 @@ use std::{
 };
 
 const NAME: &str = "Leikora/Leikora";
+const SITE: &str = "https://leikora.github.io/Leikora/";
 const ABOUT: &str = "All your games from every launcher in one library, with a store that compares prices, wishlist, playtimes and sofa mode. Free and open source, no account, no API keys. Windows 10 and 11.";
 const TOPICS: &[&str] = &[
     "game-launcher",
@@ -292,8 +293,23 @@ impl Hub {
     }
     pub fn dress(&self) {
         let path = format!("/repos/{NAME}");
+        let pages = format!("{path}/pages");
+        let site = match self.ask(Method::GET, &pages, None) {
+            Ok(Some(_)) => true,
+            Ok(None) => self.ask(Method::POST, &pages, Some(json!({"source": {"branch": "main", "path": "/docs"}}))).is_ok_and(|a| a.is_some()),
+            Err(_) => false,
+        };
+        let home = if site { SITE.to_string() } else { format!("https://github.com/{NAME}/releases/latest") };
+        println!(
+            "{}",
+            if site {
+                format!("Webseite: {SITE}")
+            } else {
+                "Hinweis: Die Webseite schaltest du auf GitHub unter Settings, Pages ein: Branch main, Ordner /docs.".into()
+            }
+        );
         let todo = [
-            (Method::PATCH, path.clone(), json!({"description": ABOUT, "homepage": format!("https://github.com/{NAME}/releases/latest"), "has_issues": true})),
+            (Method::PATCH, path.clone(), json!({"description": ABOUT, "homepage": home, "has_issues": true})),
             (Method::PUT, format!("{path}/topics"), json!({"names": TOPICS})),
             (Method::PUT, format!("{path}/private-vulnerability-reporting"), json!({})),
         ];

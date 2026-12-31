@@ -28,14 +28,15 @@ function badges(d) {
     released = split(tried, g => [g.facts?.y]).sort((a, b) => a[0] - b[0]),
     homes = split(tried, g => [...new Set(g.entries.filter(e => e.playtime_min >= 60 || (!e.playtime_min && g.entries.length === 1)).map(e => e.platform))]),
     makers = split(tried, g => [g.facts?.d]).filter(x => x[1].length >= 3),
-    dayset = (f, shift = 0) => new Set(d.log.filter(x => x[4] && f(x)).map(x => dkey(x[2] - shift))).size,
+    counted = d.log.filter(x => x[4] === true || x[2] >= d.since),
+    dayset = (f, shift = 0) => new Set(counted.filter(x => x[4] && x[4] !== 3 && f(x)).map(x => dkey(x[2] - shift))).size,
     clock = (at, m, a, b) => {
       const s = new Date(at * 1000),
         from = s.getHours() + s.getMinutes() / 60,
         to = from + m / 60;
       return [0, 24].some(o => from < b + o && to > a + o);
     },
-    weeks = new Set([...d.days.keys()].map(k => Math.floor((Date.parse(k + 'T12:00') / 864e5 + 3) / 7))).size,
+    weeks = new Set(counted.map(x => Math.floor((Date.parse(dkey(x[2]) + 'T12:00') / 864e5 + 3) / 7))).size,
     notes = new Set((S.diary || []).filter(x => d.by.has(x.key)).map(x => x.key + dkey(x.at))).size,
     rated = tried.filter(g => g.rating),
     names = l => l.map(x => x[0]).join(', '),

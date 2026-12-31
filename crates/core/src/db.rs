@@ -6,6 +6,14 @@ use serde_json::Value;
 use std::path::Path;
 use std::sync::{Mutex, MutexGuard};
 
+pub struct Session {
+    pub key: String,
+    pub platform: String,
+    pub start: i64,
+    pub secs: i64,
+    pub idle: i64,
+    pub src: String,
+}
 pub struct Db(Mutex<Connection>, Mutex<()>);
 
 impl Db {
@@ -28,6 +36,7 @@ impl Db {
              CREATE TABLE IF NOT EXISTS wishlist(key TEXT PRIMARY KEY, json TEXT NOT NULL);",
         )?;
         let _ = c.execute("ALTER TABLE sessions ADD COLUMN idle INTEGER NOT NULL DEFAULT 0", []);
+        let _ = c.execute("ALTER TABLE sessions ADD COLUMN src TEXT NOT NULL DEFAULT ''", []);
         Ok(Self(Mutex::new(c), Mutex::new(())))
     }
     pub fn c(&self) -> MutexGuard<'_, Connection> {
@@ -209,8 +218,47 @@ impl Db {
         Ok(self.c().query_row("SELECT EXISTS(SELECT 1 FROM seen WHERE platform=?)", [platform], |r| r.get(0))?)
     }
 
-    pub fn sessions(&self) -> Result<Vec<(String, String, i64, i64, i64)>> {
-        self.rows5("SELECT key,platform,start,secs,idle FROM sessions ORDER BY start")
+    pub fn sessions(&self) -> Result<Vec<Session>> {
+        let c = self.c();
+        let mut s = c.prepare("SELECT key,platform,start,secs,idle,src FROM sessions WHERE key NOT LIKE '#%' ORDER BY start")?;
+        let v = s
+            .query_map([], |r| Ok(Session { key: r.get(0)?, platform: r.get(1)?, start: r.get(2)?, secs: r.get(3)?, idle: r.get(4)?, src: r.get(5)? }))?
+            .flatten()
+            .collect();
+        Ok(v)
+    }
+    pub fn add_found(&self, src: &str, l: &[(String, i64, i64)]) -> Result<()> {
+        let mut c = self.c();
+        let t = c.transaction()?;
+        for (key, start, secs) in l {
+            t.execute("INSERT INTO sessions(key,platform,start,secs,src) VALUES(?1,?2,?3,?4,?2)", params![key, src, start, secs])?;
+        }
+        t.commit()?;
+        Ok(())
+    }
+    pub fn set_days(&self, src: &str, l: &[(String, i64, i64)]) -> Result<()> {
+        for (key, start, _) in l {
+            self.c().execute("DELETE FROM sessions WHERE src=? AND key=? AND start=?", params![src, key, start])?;
+        }
+        self.add_found(src, l)
+    }
+    pub fn take_nameless(&self, names: &std::collections::HashMap<String, String>) -> Result<Vec<crate::history::Run>> {
+        let l: Vec<(i64, String, i64, i64)> = {
+            let c = self.c();
+            let mut s = c.prepare("SELECT id,substr(key,2),start,secs FROM sessions WHERE key LIKE '#%'")?;
+            let v = s.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?.flatten().collect();
+            v
+        };
+        let mut out = vec![];
+        for (id, app, start, secs) in l.into_iter().filter(|x| names.contains_key(&x.1)) {
+            self.c().execute("DELETE FROM sessions WHERE id=?", [id])?;
+            out.push(crate::history::Run { app, start, end: start + secs })
+        }
+        Ok(out)
+    }
+    pub fn drop_found(&self, src: &str) -> Result<()> {
+        self.c().execute("DELETE FROM sessions WHERE src=?", [src])?;
+        Ok(())
     }
 
     pub fn plays(&self) -> Result<Vec<(String, String, i64, i64)>> {
@@ -266,15 +314,5 @@ impl Db {
     pub fn set_session(&self, id: i64, secs: i64, idle: i64) -> Result<()> {
         self.c().execute("UPDATE sessions SET secs=?,idle=? WHERE id=?", [secs, idle, id])?;
         Ok(())
-    }
-
-    pub fn session_totals(&self) -> Result<Vec<(String, String, i64, i64, i64)>> {
-        self.rows5("SELECT key,platform,SUM(secs),MAX(start),SUM(idle) FROM sessions GROUP BY key,platform")
-    }
-    fn rows5(&self, q: &str) -> Result<Vec<(String, String, i64, i64, i64)>> {
-        let c = self.c();
-        let mut s = c.prepare(q)?;
-        let v = s.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))?.flatten().collect();
-        Ok(v)
     }
 }

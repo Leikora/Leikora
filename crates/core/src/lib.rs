@@ -10,6 +10,7 @@ pub mod extras;
 pub mod feeds;
 mod gamesdb;
 mod health;
+pub mod history;
 pub mod http;
 mod instant;
 pub mod lang;

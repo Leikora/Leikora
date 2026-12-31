@@ -3,6 +3,7 @@
 <p align="center">All your games from every launcher in one library, with a store that compares prices.<br>Free and open source. No account, no API keys, no telemetry. For Windows 10 and 11.</p>
 <p align="center">
 <a href="https://github.com/Leikora/Leikora/releases/latest"><b>Download</b></a> ·
+<a href="https://leikora.github.io/Leikora/">Website</a> ·
 <a href="CHANGELOG.md">Changelog</a> ·
 <a href="PRIVACY.md">Privacy</a> ·
 <a href="CONTRIBUTING.md">Contributing</a>
@@ -75,6 +76,7 @@ Leikora puts them together. It shows everything you own in one place, starts it 
 
 ### Your gaming life
 - Playtimes from the platforms, plus the time Leikora measures itself, with idle time kept apart.
+- Play sessions from the Steam log on your PC, often years back.
 - Statistics, records, a calendar of the year and “On this day”.
 - Achievements from six platforms, a weekly goal and the ones you almost have.
 - Spending: import your purchases, see cost per hour and what you bought but never played.
@@ -114,7 +116,7 @@ Leikora puts them together. It shows everything you own in one place, starts it 
 | Rockstar, HoYoPlay, Wargaming, Paradox, Minecraft | ✓ | | | | | |
 | Emulators | from your game folders | | | | | |
 
-Leikora also measures playtime itself, no matter whether you start a game from Leikora, its launcher or the desktop. It has to be running for that, the notification area is enough. Emulators count when you start them from Leikora.
+Leikora also measures playtime itself, no matter whether you start a game from Leikora, its launcher or the desktop. It has to be running for that, the notification area is enough. Emulators count when you start them from Leikora. For Steam, it also adds sessions from the log on your PC, from before you installed Leikora or while it was not running.
 
 An info symbol next to each platform in the app says what Leikora can do with it. The collection of Xbox covers games you bought or played, that of PlayStation the PS4 and PS5 games you played, and that of Nintendo digital purchases and cartridges you played.
 
@@ -215,7 +217,7 @@ Leikora is written in Rust with [Tauri 2](https://tauri.app). The interface is p
 | `src-tauri` | windows, sign-in, notification area, taskbar and updates |
 | `ui` | the interface, one file per topic |
 | `server` | the optional script that prepares the list of game showcases |
-| `docs` | notes for publishing and signing, in German |
+| `docs` | the [website](https://leikora.github.io/Leikora/), and notes for publishing and signing in German |
 
 The interface calls the core through a single function, and the core talks to the platforms. That is why the whole app can run in a normal browser during development.
 

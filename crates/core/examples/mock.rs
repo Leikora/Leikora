@@ -621,6 +621,9 @@ fn route(path: &str, method: &str, body: &str) -> (u16, Value) {
             {"titleId": "01", "titleName": "Inselleben", "platform": "HAC", "totalPlayedMinutes": 300, "lastPlayedAt": "2026-12-01T10:00:00Z"},
             {"titleId": "09", "titleName": "Modulheld", "platform": "BEE", "totalPlayedMinutes": 45, "lastPlayedAt": "2026-11-01T10:00:00Z"},
             {"titleId": "10", "titleName": "Probierspiel Demo", "platform": "HAC", "totalPlayedMinutes": 5}
+        ], "recentPlayHistories": [
+            {"playedDate": "2026-12-01T00:00:00+09:00", "dailyPlayHistories": [{"titleId": "01", "titleName": "Inselleben", "platform": "HAC", "totalPlayedMinutes": 80}, {"titleId": "77", "totalPlayedMinutes": 20}]},
+            {"playedDate": "2026-11-30T00:00:00+09:00", "dailyPlayHistories": [{"titleId": "01", "titleName": "Inselleben", "platform": "HAC", "totalPlayedMinutes": 0}]}
         ]}),
         "/api.github.com/repos/Leikora/Leikora/releases/latest" => match RELEASE.lock().unwrap().as_str() {
             "" => return (404, json!({"message": "Not Found"})),
@@ -989,7 +992,7 @@ pub fn upstream() -> String {
                     None => {
                         use std::sync::atomic::Ordering::SeqCst;
                         let steam = u.starts_with("/api.steampowered.com/") || u.starts_with("/store.steampowered.com/");
-                        ASKED.fetch_add(steam as usize, SeqCst);
+                        ASKED.fetch_add(u.contains("IStoreQueryService") as usize, SeqCst);
                         let (st, v) = if steam && JAM.load(SeqCst) { (429, json!({})) } else { route(&u, method, &String::from_utf8_lossy(&body)) };
                         if st == 404 {
                             eprintln!("MOCK 404 {u}")
@@ -1045,6 +1048,10 @@ fn bild(r: u8, g: u8) -> Vec<u8> {
     o
 }
 
+#[allow(dead_code)]
+pub fn steam_dir(d: &std::path::Path) -> std::path::PathBuf {
+    d.join("steam")
+}
 pub fn alone() -> std::sync::MutexGuard<'static, ()> {
     static M: Mutex<()> = Mutex::new(());
     M.lock().unwrap_or_else(|e| e.into_inner())

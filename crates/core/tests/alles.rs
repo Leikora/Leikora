@@ -1678,3 +1678,86 @@ fn autostart_bleibt_nach_neuinstallation() {
     set(false);
     let _ = std::fs::remove_dir_all(&d);
 }
+
+#[test]
+fn sitzungen_aus_dem_steam_protokoll() {
+    let _allein = mock::alone();
+    let d = folder("leikora-protokoll");
+    let (e, _) = mock::engine(&d);
+    let now = leikora_core::sys::now();
+    let base = (now / 86400 - 20) * 86400 + 36000;
+    let at = |t: i64| {
+        let ((y, m, d), s) = (leikora_core::sys::date(t / 86400), t % 86400);
+        format!("[{y}-{m:02}-{d:02} {:02}:{:02}:{:02}]", s / 3600, s / 60 % 60, s % 60)
+    };
+    let run =
+        |app: &str, a: i64, b: i64| format!("{} AppID {app} adding PID 5 as a tracked process \"x\"\r\n{} Remove {app} from running list\r\n", at(a), at(b));
+    let logs = mock::steam_dir(&d).join("logs");
+    std::fs::create_dir_all(&logs).unwrap();
+    let put = |f: &str, t: &str| std::fs::write(logs.join(f), t).unwrap();
+    let list = || {
+        let l = e.ctx.db.sessions().unwrap();
+        l.into_iter().map(|s| (s.key, s.start - base, s.secs, s.src)).collect::<Vec<_>>()
+    };
+    let steam = |l: &[(&str, i64, i64)]| l.iter().map(|x| (x.0.to_string(), x.1, x.2, "steam".to_string())).collect::<Vec<_>>();
+    let day = 86400;
+    let content = format!(
+        "{} AppID 1001 state changed : Fully Installed,App Running,\n{} AppID 1001 state changed : Fully Installed,\n{} AppID 1001 state changed : Fully Installed,App Running,\n{} AppID 1001 state changed : Fully Installed,\n",
+        at(base), at(base + 3600), at(base + day), at(base + day + 1800)
+    );
+    put("content_log.txt", &content);
+    let mut text =
+        run("1001", base + day, base + day + 1800) + &run("1004", base + 2 * day, base + 2 * day + 7200) + &run("555", base + 3 * day, base + 3 * day + 600);
+    put("gameprocess_log.txt", &text);
+    e.call("sync", json!({"platform": "steam"})).unwrap();
+    let (nord, synth) = ("nordwind chroniken", "synthwave racer");
+    let first = steam(&[(nord, 0, 3600), (nord, day, 1800), (synth, 2 * day, 7200)]);
+    assert_eq!(list(), first);
+    e.look_back();
+    e.call("sync", json!({"platform": "steam"})).unwrap();
+    assert_eq!(list(), first, "nichts wird ein zweites Mal eingelesen");
+    let l = e.call("library", json!({})).unwrap();
+    assert!(game(&l, nord)["timed"].is_null(), "nachgetragen ist nicht selbst gemessen");
+    assert_eq!(e.call("history", json!({})).unwrap(), json!({"n": 3, "from": base}));
+
+    let own = e.ctx.db.add_session(nord, "steam", base + 4 * day + 5, 3000).unwrap();
+    e.ctx.db.set_session(own, 3000, 500).unwrap();
+    let own = |k: &str, a: i64, s: i64| (k.to_string(), a, s, String::new());
+    text += &(run("1001", base + 4 * day, base + 4 * day + 3900) + &run("1004", base + 5 * day, base + 5 * day + 1200) + &run("1001", now - 4000, now - 30));
+    put("gameprocess_log.txt", &text);
+    e.look_back();
+    let mut second = first.clone();
+    second.extend([own(nord, 4 * day + 5, 3000), steam(&[(synth, 5 * day, 1200)]).remove(0)]);
+    assert_eq!(list(), second, "selbst Gemessenes zählt nicht doppelt, gerade Beendetes wartet");
+    e.ctx.db.set_kv("track_since", &base).unwrap();
+    e.ctx.db.add_play(synth, "steam", base + 5 * day + 1300, 20).unwrap();
+    let a = e.call("activity", json!({})).unwrap();
+    assert_eq!(a.arr("/log").iter().filter(|x| x[0] == synth).count(), 2, "Abgleich und Protokoll zählen nur einmal: {a}");
+
+    e.call("settings", json!({"set": {"steam_log": false}})).unwrap();
+    e.look_back();
+    assert_eq!(list(), [own(nord, 4 * day + 5, 3000)]);
+    let users = mock::steam_dir(&d).join("config");
+    std::fs::create_dir_all(&users).unwrap();
+    std::fs::write(users.join("loginusers.vdf"), "\"users\" { \"76561197960265733\" { \"MostRecent\" \"1\" } \"76561197960265734\" { \"MostRecent\" \"0\" } }")
+        .unwrap();
+    let on = |t: i64, id: u32| format!("{} [Logging On, 4, 3] [U:1:{id}] RecvMsgClientLogOnResponse() : [U:1:{id}] 'OK'\n", at(t));
+    put("connection_log.txt", &(on(base, 6) + &on(base + 2 * day, 5) + &on(base + 5 * day - 60, 6)));
+    e.ctx.db.del("secrets", "steam").unwrap();
+    e.call("settings", json!({"set": {"steam_log": true}})).unwrap();
+    e.look_back();
+    assert_eq!(list(), [steam(&[(synth, 2 * day, 7200)]).remove(0), own(nord, 4 * day + 5, 3000)], "Sitzungen anderer Steam-Konten bleiben draußen");
+}
+
+#[test]
+fn nintendo_nennt_die_letzten_tage() {
+    let _allein = mock::alone();
+    let (e, _) = mock::engine(&folder("leikora-nintendotage"));
+    e.call("login", json!({"platform": "nintendo"})).unwrap();
+    for _ in 0..2 {
+        e.call("sync", json!({"platform": "nintendo"})).unwrap();
+    }
+    let l: Vec<_> = e.ctx.db.sessions().unwrap().into_iter().map(|s| (s.key, s.secs, s.src)).collect();
+    assert_eq!(l, [("inselleben".to_string(), 4800, "nintendo".to_string())], "jeder Tag steht nur einmal da");
+    assert_eq!(e.call("activity", json!({})).unwrap()["log"][0][4], 3);
+}

@@ -1,5 +1,26 @@
 const NEWS_IN = () => [
   [
+    '0.7.5',
+    [
+      [
+        'cal',
+        T('Dein Verlauf reicht weiter zurück', 'Your history reaches further back'),
+        T(
+          'Leikora übernimmt Spielsitzungen aus dem Steam-Protokoll auf diesem PC, auch aus der Zeit vor der Installation. Nichts zählt doppelt, Abzeichen zählen weiterhin erst ab der Installation.',
+          'Leikora adds play sessions from the Steam log on this PC, even from before you installed it. Nothing counts twice, and badges still only count from the installation.'
+        ),
+      ],
+      [
+        'close',
+        T('Der Client schließt nach dem Spielen', 'The client closes after playing'),
+        T(
+          'Das klappt jetzt auch, wenn du mehrmals oder verschiedene Spiele startest. Clients, die du selbst geöffnet hast, bleiben offen.',
+          'This now also works when you start several games or the same one again. Clients you opened yourself stay open.'
+        ),
+      ],
+    ],
+  ],
+  [
     '0.7.4',
     [
       [

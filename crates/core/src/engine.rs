@@ -41,6 +41,7 @@ pub struct Engine {
     host: Arc<dyn Host>,
     conns: Vec<Arc<dyn Connector>>,
     running: Mutex<HashMap<String, (i64, bool)>>,
+    clients: Mutex<Vec<play::Started>>,
     renewed: Mutex<HashMap<String, (i64, bool)>>,
     syncing: Mutex<std::collections::HashSet<String>>,
     shots: Mutex<(i64, HashMap<String, PathBuf>, Value)>,
@@ -92,6 +93,7 @@ impl Engine {
             host,
             conns,
             running: Mutex::default(),
+            clients: Mutex::default(),
             renewed: Mutex::default(),
             syncing: Mutex::default(),
             shots: Mutex::default(),
@@ -363,6 +365,12 @@ impl Engine {
                 self.buy(&arg(&a, "url")?)?
             }
             "activity" => profile::activity(&self.ctx)?,
+            "history" => {
+                if a["look"] == true {
+                    self.look_back()
+                }
+                crate::history::told(&self.ctx)
+            }
             "tag_names" => profile::tag_names(&self.ctx)?,
             "rarest" => self.signed("steam", || profile::rarest(&self.ctx))?,
             "achievements" => {
@@ -790,6 +798,18 @@ impl Engine {
         Ok(Value::Null)
     }
 
+    pub fn look_back(&self) {
+        static ONE: Mutex<()> = Mutex::new(());
+        let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+        if !self.on("steam_log") {
+            return;
+        }
+        match crate::history::steam(&self.ctx) {
+            Ok(0) => {}
+            Ok(_) => self.host.emit("history", Value::Null),
+            Err(e) => report::note(&self.dir, &format!("Steam-Protokoll: {e:#}")),
+        }
+    }
     fn change_settings(&self, a: &Value) -> Result<Value> {
         let db = &self.ctx.db;
         let _edit = db.edit();
@@ -800,6 +820,10 @@ impl Engine {
         db.set_kv("settings", &s)?;
         if !a["set"]["lang"].is_null() {
             db.forget("epic_item_")?
+        }
+        if a["set"]["steam_log"] == false {
+            db.drop_found("steam")?;
+            db.del("kv", "steam_log")?
         }
         Ok(self.settings())
     }
@@ -896,6 +920,9 @@ impl Engine {
         }
         if self.syncing.lock().unwrap().remove(&format!("{id}+")) {
             return self.sync(id);
+        }
+        if id == "steam" {
+            self.look_back()
         }
         r.map(|_| ())
     }
@@ -1098,12 +1125,15 @@ impl Engine {
         let meta: HashMap<String, Value> = db.table("meta")?.into_iter().collect();
         let (facts, paid, codes) = (profile::facts(&self.ctx), purchases::per_game(&self.ctx), purchases::codes(&self.ctx));
         let times: HashMap<String, Value> = db.cached_all("len_")?.into_iter().collect();
-        let mut own: HashMap<(String, String), (i64, i64)> = HashMap::new();
+        let mut own: HashMap<(String, String), (i64, i64, i64)> = HashMap::new();
         let mut timed: HashMap<String, (i64, i64)> = HashMap::new();
-        for (k, p, s, l, i) in db.session_totals()? {
-            let t = timed.entry(k.clone()).or_default();
-            *t = (t.0 + s, t.1 + i);
-            own.insert((k, p), (s, l));
+        for s in db.sessions()? {
+            if s.src.is_empty() {
+                let t = timed.entry(s.key.clone()).or_default();
+                *t = (t.0 + s.secs, t.1 + s.idle)
+            }
+            let o = own.entry((s.key, s.platform)).or_insert((0, 0, 0));
+            *o = (o.0 + if s.src.is_empty() { s.secs } else { 0 }, o.1.max(s.start), o.2 + s.secs)
         }
         let ends: HashMap<(String, String), i64> = db.play_ends()?.into_iter().map(|p| ((p.0, p.1), p.2)).collect();
         let mut g: BTreeMap<String, Vec<Entry>> = BTreeMap::new();
@@ -1118,8 +1148,9 @@ impl Engine {
             for i in 0..es.len() {
                 let p = es[i].platform.clone();
                 if !es[..i].iter().any(|e| e.platform == p) {
-                    let (s, l) = own.get(&(k.clone(), p.clone())).copied().unwrap_or_default();
+                    let (s, l, all) = own.get(&(k.clone(), p.clone())).copied().unwrap_or_default();
                     let known: u64 = es.iter().filter(|e| e.platform == p).map(|e| e.playtime_min).sum();
+                    let s = if known > 0 { s } else { all };
                     es[i].playtime_min += (s as u64 / 60).saturating_sub(known);
                     es[i].last_played = es[i].last_played.max(Some(l).filter(|l| *l > 0)).max(ends.get(&(k.clone(), p.clone())).copied());
                 }

@@ -187,7 +187,10 @@ impl Connector for Nintendo {
         }
         let played = json(ctx.http.get(PLAYED).bearer_auth(&access).header("User-Agent", APP).header("Gentry-Locale", "en-GB"));
         match &played {
-            Ok(p) => add_played(&mut out, p.arr("/playHistories")),
+            Ok(p) => {
+                add_played(&mut out, p.arr("/playHistories"));
+                crate::history::nintendo(ctx, p, &out.iter().map(|e| (e.id.clone(), crate::model::norm(&e.title))).collect())?
+            }
             Err(_) => {
                 let old = ctx.db.entries()?.into_iter().filter(|o| o.platform == "nintendo");
                 let gone: Vec<Entry> = old.filter(|o| !out.iter().any(|e| e.id == o.id)).collect();

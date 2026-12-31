@@ -30,7 +30,7 @@ const SKILL_ROWS = () => [
   ['upd', T('Wartende Updates anzeigen', 'Shows pending updates')],
 ];
 const SKILL_NOTES = () => ({
-  own: T('nur was du über Leikora startest', 'only what you start through Leikora'),
+  own: T('misst Leikora selbst', 'measured by Leikora'),
   played: T('nur bereits gespielte Titel', 'only titles you have played'),
   app: T('sobald du in der App des Anbieters angemeldet bist', 'once you are signed in to the provider’s app'),
   page: T('Installieren geht über die Webseite', 'installing goes through the website'),

@@ -150,6 +150,7 @@ const ON = {
     }
   },
   covers: () => refresh(),
+  history: () => refresh(),
   alarm: p => rung(p),
   health: v => {
     newHealth(v);

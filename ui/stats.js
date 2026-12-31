@@ -108,7 +108,7 @@ function pStats(box, d) {
     known = fresh.filter(g => g.time),
     need = (known.reduce((a, g) => a + g.time, 0) / Math.max(1, known.length)) * fresh.length,
     tracked_ = d.since ? Math.max(7, (now() - d.since) / 86400) : 0,
-    pace = tracked_ >= 14 ? [...d.days.values()].reduce((a, b) => a + b, 0) / tracked_ : 0;
+    pace = tracked_ >= 14 ? [...d.days].reduce((a, [k, m]) => a + (k >= dkey(d.since) ? m : 0), 0) / tracked_ : 0;
   const rec = [],
     add = (t, g, s) => g && rec.push(mini(g, s, null, t)) && (rec.at(-1).dataset.t = t);
   const rank = h('div'),
@@ -206,7 +206,10 @@ function pStats(box, d) {
             : h(
                 'p.muted',
                 {},
-                T('Uhrzeiten kennt Leikora nur von Spielen, die du hier startest.', 'Leikora only knows the time of day for games you start here.')
+                T(
+                  'Uhrzeiten kennt Leikora von Spielen, die es selbst misst, und aus dem Steam-Protokoll auf diesem PC.',
+                  'Leikora knows the time of day for games it measures itself, and from the Steam log on this PC.'
+                )
               )
         )
       ),

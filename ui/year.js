@@ -71,10 +71,10 @@ function yearOf(d, y) {
       .map(g => ({ g, m: known.get(g.key) || 0 }))
       .filter(x => x.m >= 1)
       .sort((a, b) => b.m - a.m),
-    whole = d.since && d.since <= new Date(y, 0, 2) / 1000,
+    whole = d.from <= new Date(y, 0, 2) / 1000,
     days = new Map([...d.days].filter(([k]) => k.startsWith(y)));
   let long = null;
-  for (const x of log) if (x[4] && (!long || x[3] > long[3])) long = x;
+  for (const x of log) if (x[4] && x[4] !== 3 && (!long || x[3] > long[3])) long = x;
   return {
     y,
     min: [...known.values()].reduce((a, m) => a + m, 0),

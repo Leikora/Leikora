@@ -176,12 +176,17 @@ const tracked = d =>
   h(
     'p.muted',
     {},
-    d.since
+    d.from < d.since
       ? T(
-          `Leikora zeichnet seit dem ${day(d.since)} auf. Ältere Spielzeit kennt es nur als Summe, ohne Tag.`,
-          X`Leikora has been recording since ${day(d.since)}. Older playtime is only known as a total, without dates.`
+          `Leikora misst seit dem ${day(d.since)}. Einzelne Sitzungen davor stammen aus dem Steam-Protokoll auf diesem PC und reichen bis zum ${day(d.from)} zurück, mit Lücken. Alles andere kennt es nur als Summe, ohne Tag.`,
+          X`Leikora has been measuring since ${day(d.since)}. Single sessions before that come from the Steam log on this PC and go back to ${day(d.from)}, with gaps. Everything else is only known as a total, without dates.`
         )
-      : T('Der Verlauf beginnt mit dem nächsten Abgleich.', 'Your history starts with the next sync.')
+      : d.since
+        ? T(
+            `Leikora zeichnet seit dem ${day(d.since)} auf. Ältere Spielzeit kennt es nur als Summe, ohne Tag.`,
+            X`Leikora has been recording since ${day(d.since)}. Older playtime is only known as a total, without dates.`
+          )
+        : T('Der Verlauf beginnt mit dem nächsten Abgleich.', 'Your history starts with the next sync.')
   );
 
 function jubilee(d) {

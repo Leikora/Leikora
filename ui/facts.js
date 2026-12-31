@@ -54,7 +54,7 @@ function facts() {
     days.set(d, (days.get(d) || 0) + m);
     months.set(d.slice(0, 7), (months.get(d.slice(0, 7)) || 0) + m);
     week[(dt.getDay() + 6) % 7] += m;
-    if (own) {
+    if (own && own !== 3) {
       exact += m;
       let t = dt.getHours(),
         rest = m,
@@ -94,6 +94,7 @@ function facts() {
     streak: streaks(days),
     top: [...l].filter(g => g.minutes).sort((a, b) => b.minutes - a.minutes),
     since: S.act.since,
+    from: Math.min(...log.filter(x => x[4] === 2).map(x => x[2]), S.act.since || Infinity),
     bought: group(
       l,
       g => g.since && new Date(g.since * 1000).getFullYear(),

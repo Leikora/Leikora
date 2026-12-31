@@ -8,6 +8,8 @@ Your library, playtimes, purchases, diary, notes, wishlist and settings are stor
 
 To measure playtime, Leikora checks every few seconds which program is in front and whether there was any input from mouse, keyboard or controller. It does not record what you type or which other programs you use. Only the start and length of game sessions are saved. You can turn this off under Settings, Playing and library.
 
+Leikora also reads the log files of Steam on your PC to find play sessions it did not measure itself. If several Steam accounts use the PC, it checks there which one was signed in and leaves out the others. It saves only the game, the start and the length of a session, and sends nothing. You can turn this off in the same place.
+
 ## Who Leikora talks to
 
 Leikora only connects to other services to do what you use it for. Each service sees your IP address, as with any website.

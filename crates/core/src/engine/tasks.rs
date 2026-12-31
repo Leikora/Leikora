@@ -443,6 +443,7 @@ impl Engine {
         self.app_update();
         let _ = self.trouble(false);
         self.sync_due(hour == 0);
+        self.look_back();
         self.shows_due();
         if hour % 6 > 0 {
             return;

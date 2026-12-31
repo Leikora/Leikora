@@ -1,4 +1,5 @@
 use crate::{
+    db::Session,
     http::{json, json_unless, J},
     model::{norm, Entry},
     platforms::{self, Ctx, Friend},
@@ -37,18 +38,31 @@ pub fn note_progress(ctx: &Ctx, platform: &str, old: &[Entry], new: &[Entry]) ->
 
 pub fn activity(ctx: &Ctx) -> Result<Value> {
     let ses = ctx.db.sessions()?;
-    let mut log: Vec<Value> = ses.iter().filter(|s| s.3 >= 60).map(|s| json!([s.0, s.1, s.2, s.3 / 60, true])).collect();
+    let since = ctx.db.kv::<i64>("track_since");
+    let kind = |s: &Session| match s.src.as_str() {
+        "" => json!(true),
+        "nintendo" => json!(3),
+        _ => json!(2),
+    };
+    let mut log: Vec<Value> = ses.iter().filter(|s| s.secs >= 60).map(|s| json!([s.key, s.platform, s.start, s.secs / 60, kind(s)])).collect();
     let mut last: HashMap<(String, String), i64> = HashMap::new();
     for (k, p, at, min) in ctx.db.plays()? {
         let from = last.insert((k.clone(), p.clone()), at).unwrap_or(0);
-        let part = |s: &&(String, String, i64, i64, i64)| (s.3 + s.4).min(s.2 + s.3 + s.4 - from).max(0) / 60;
-        let own: i64 = ses.iter().filter(|s| s.0 == k && s.1 == p && s.2 <= at + 600).map(|s| part(&s)).sum();
+        let part = |s: &Session| {
+            let (all, from) = (s.secs + s.idle, if s.src.is_empty() { from } else { from.max(since.unwrap_or(0)) });
+            match s.src == "nintendo" {
+                true if s.start < from - 86400 => 0,
+                true => all / 60,
+                false => all.min(s.start + all - from).max(0) / 60,
+            }
+        };
+        let own: i64 = ses.iter().filter(|s| s.key == k && s.platform == p && s.start <= at + if s.src == "nintendo" { 86400 } else { 600 }).map(part).sum();
         if min > own + 1 {
             log.push(json!([k, p, at, min - own, false]))
         }
     }
     log.sort_by_key(|l| l[2].as_i64());
-    Ok(json!({"since": ctx.db.kv::<i64>("track_since"), "log": log, "added": ctx.db.added()?.into_iter().map(|a| json!([a.0, a.1, a.2])).collect::<Vec<_>>()}))
+    Ok(json!({"since": since, "log": log, "added": ctx.db.added()?.into_iter().map(|a| json!([a.0, a.1, a.2])).collect::<Vec<_>>()}))
 }
 
 fn facts_of(ctx: &Ctx) -> serde_json::Map<String, Value> {

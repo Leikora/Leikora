@@ -148,6 +148,12 @@ impl Engine {
             std::thread::sleep(Duration::from_secs(3));
         }
         if let Some(t0) = start {
+            if let Some((cl, exe)) = client {
+                let ours = pids(&cl, &sys::processes(false));
+                let mut l = self.clients.lock().unwrap();
+                l.retain(|c| c.0.scheme != cl.scheme);
+                l.push((cl, exe, ours))
+            }
             self.running.lock().unwrap().insert(key.clone(), (at, true));
             self.host.emit("game", json!({"key": key, "state": "running"}));
             let (me, k, x) = (self.clone(), key.clone(), e.clone());
@@ -193,10 +199,11 @@ impl Engine {
             me.presence(left.as_ref().zip(e.as_ref()).map(|((k, t), e)| (k.as_str(), e, *t)))
         });
         self.host.emit("game", json!({"key": key, "state": "stopped", "secs": played}));
-        if let (Some((cl, exe)), Some(_)) = (client, start) {
-            if self.on("close_client") {
-                std::thread::sleep(Duration::from_secs(45));
-                if self.running.lock().unwrap().is_empty() {
+        if start.is_some() && self.on("close_client") && !self.clients.lock().unwrap().is_empty() {
+            std::thread::sleep(Duration::from_secs(45));
+            if self.running.lock().unwrap().is_empty() {
+                let l = std::mem::take(&mut *self.clients.lock().unwrap());
+                for (cl, exe, _) in still_ours(l, &sys::processes(false)) {
                     if cl.scheme == "steam" {
                         let _ = sys::run(&exe, &["-shutdown".into()], None);
                     } else {
@@ -206,6 +213,23 @@ impl Engine {
             }
         }
     }
+}
+
+pub(super) type Started = (Client, String, Vec<u32>);
+fn pids(cl: &Client, all: &[sys::Proc]) -> Vec<u32> {
+    all.iter().filter(|p| cl.processes.iter().any(|n| n.eq_ignore_ascii_case(&p.1))).map(|p| p.0).collect()
+}
+fn still_ours(l: Vec<Started>, all: &[sys::Proc]) -> Vec<Started> {
+    l.into_iter().filter(|(cl, _, ours)| pids(cl, all).iter().any(|i| ours.contains(i))).collect()
+}
+#[test]
+fn nur_selbst_gestartete_clients_schliessen() {
+    let steam = Client { scheme: "steam", processes: &["steam.exe"], settle: 6 };
+    let run = |id: u32| vec![(id, "Steam.exe".to_string(), None, 0)];
+    let ours = || vec![(Client { ..steam }, "steam.exe".to_string(), pids(&steam, &run(7)))];
+    assert_eq!(still_ours(ours(), &run(7)).len(), 1);
+    assert!(still_ours(ours(), &run(8)).is_empty(), "zwischendurch von Hand neu gestartet");
+    assert!(still_ours(ours(), &[]).is_empty(), "schon zu");
 }
 
 fn same(a: &str, b: &str) -> bool {

@@ -166,8 +166,8 @@ const TOUR = () => [
     kids: true,
     title: T('Passt etwas nicht?', 'Something not right?'),
     text: T(
-      'Konten, Aussehen, Shops und Meldungen stellst du hier ein. Unter „Allgemein“ kannst du diese Tour jederzeit wiederholen.',
-      'Accounts, appearance, shops and notifications are set here. Under “General” you can repeat this tour any time.'
+      'Konten, Aussehen, Shops und Meldungen stellst du hier ein. Unter „Über und Hilfe“ kannst du diese Tour jederzeit wiederholen.',
+      'Accounts, appearance, shops and notifications are set here. Under “About and help” you can repeat this tour any time.'
     ),
   },
 ];

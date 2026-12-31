@@ -23,7 +23,7 @@ mod manual;
 pub(crate) mod nintendo;
 mod playstation;
 mod rockstar;
-mod steam;
+pub(crate) mod steam;
 mod ubisoft;
 pub(crate) mod wishes;
 mod xbox;

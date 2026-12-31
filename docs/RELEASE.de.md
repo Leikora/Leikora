@@ -26,6 +26,9 @@ Beim ersten Mal entsteht er in `%USERPROFILE%\.leikora\update.key`, und der öff
 ## Bilder für die README
 `cargo run -p leikora-core --example release -- pictures` macht sie mit Edge neu, auch ohne Release. Die Bibliothek darin ist erfunden und steht in `crates/core/examples/shots.json`, Titelbilder kommen von Steam. Deine eigene Bibliothek wird nicht gelesen.
 
+## Webseite
+`docs/index.html` mit den Dateien in `docs/site` ist die Seite https://leikora.github.io/Leikora/. `release.bat` lädt sie mit hoch und schaltet GitHub Pages beim ersten Mal ein. Klappt das nicht, auf GitHub unter Settings, Pages als Quelle „Deploy from a branch“, Branch `main`, Ordner `/docs` wählen. Die Versionsnummer und den Download holt sich die Seite selbst. Ihre Bilder liegen als WebP in `docs/site` und ändern sich nicht mit den Bildern der README.
+
 ## Stattdessen auf GitHub bauen
 `.github/workflows/release.yml` baut auf einem GitHub-Rechner und legt einen Entwurf an, wenn du es dort unter Actions von Hand startest. Dafür unter Settings, Secrets and variables, Actions zwei Secrets anlegen: `TAURI_SIGNING_PRIVATE_KEY` mit dem Inhalt von `update.key` und `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`.
 

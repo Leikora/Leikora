@@ -418,7 +418,15 @@ const TABS = {
   ],
   play: [
     () => T('Spielen und Bibliothek', 'Playing and library'),
-    box =>
+    box => {
+      const past = h('p.muted'),
+        told = async look => {
+          const r = await api('history', { look }).catch(() => null);
+          past.textContent = r?.n ? T(`${num(r.n)} Sitzungen aus Steam seit ${day(r.from)}`, X`${num(r.n)} sessions from Steam since ${day(r.from)}`) : '';
+          past.hidden = !r?.n;
+          if (look) refresh();
+        };
+      told();
       box.append(
         h('h2.sect', {}, T('Beim Spielen', 'While playing')),
         check(
@@ -437,6 +445,16 @@ const TABS = {
             'With no input, or with the game in the background, time stops counting as played after ten minutes. Playtimes from the platforms stay as they are.'
           )
         ),
+        check(
+          'steam_log',
+          T('Spielsitzungen aus Steam nachtragen', 'Add play sessions from Steam'),
+          T(
+            'Steam führt auf diesem PC ein Protokoll. Daraus kommen Sitzungen, die Leikora nicht selbst gemessen hat, auch von früher. Nichts zählt doppelt. Beim Ausschalten verschwinden sie wieder.',
+            'Steam keeps a log on this PC. Leikora takes sessions from it that it did not measure itself, including older ones. Nothing counts twice. If you turn this off, they disappear again.'
+          ),
+          () => told(true)
+        ),
+        past,
         check(
           'close_client',
           T('Client nach dem Spielen schließen', 'Close the client after playing'),
@@ -487,7 +505,8 @@ const TABS = {
             'Shows games from your library that fit the season, such as spooky ones in October.'
           )
         )
-      ),
+      );
+    },
   ],
   platforms: [
     () => T('Plattformen', 'Platforms'),

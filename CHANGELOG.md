@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.7.5
+**The client closes after playing, even if you started more than one game, and your play history reaches further back.**
+
+### Added
+- Play sessions from the Steam log on your PC. Leikora now also knows when you played while it was not running, and in many cases years before you installed it. They fill the calendar, the days, the hours and the year in review. Each session is stored once and stays, and nothing counts twice: time that Leikora measured itself or that a platform reported is left out. Badges still only count from the day you installed Leikora. You can turn this off under Settings, Playing and library.
+- For Nintendo, the playtime of each of the last few days, if Nintendo reports it.
+
+### Fixed
+- “Close the client after playing” only worked for the first game after Leikora had started the client. If you started a game again, or another one, Steam and the other clients stayed open. Leikora now remembers which clients it started and closes them 45 seconds after the last game. Clients you started yourself still stay open.
+- The info symbol of Battle.net, Amazon Games, Riot Games and others now says that Leikora measures the playtime itself, no matter where you start the game.
+- The tour now names the right place for repeating it: Settings, About and help.
+
+### Updating
+If you used the installer, Leikora offers this version by itself, or under Settings, About and help. You can also download `Leikora_0.7.5_x64-setup.exe` below and run it. Your library, settings and sign-ins stay.
+
 ## 0.7.4
 **The artwork in the store follows the featured game.**
 

@@ -94,6 +94,27 @@ mod imp {
             Hive::Hkcr => HKEY_CLASSES_ROOT,
         })
     }
+    pub fn from_local(t: i64) -> i64 {
+        use windows_sys::Win32::System::Time::TzSpecificLocalTimeToSystemTime;
+        let ((y, m, d), s) = (super::date(t.div_euclid(86400)), t.rem_euclid(86400));
+        let w = |n: i64| n as u16;
+        let l = SYSTEMTIME {
+            wYear: w(y),
+            wMonth: w(m),
+            wDayOfWeek: 0,
+            wDay: w(d),
+            wHour: w(s / 3600),
+            wMinute: w(s / 60 % 60),
+            wSecond: w(s % 60),
+            wMilliseconds: 0,
+        };
+        let mut u: SYSTEMTIME = unsafe { std::mem::zeroed() };
+        if unsafe { TzSpecificLocalTimeToSystemTime(std::ptr::null(), &l, &mut u) } == 0 {
+            return t;
+        }
+        let day = format!("{:04}-{:02}-{:02}T{:02}:{:02}:{:02}", u.wYear, u.wMonth, u.wDay, u.wHour, u.wMinute, u.wSecond);
+        crate::platforms::iso(&day).unwrap_or(t)
+    }
     pub fn locale() -> (String, String) {
         use windows_sys::Win32::Globalization::*;
         let (mut l, mut c) = ([0u16; 85], [0u16; 16]);
@@ -555,6 +576,9 @@ mod imp {
 mod imp {
     use super::*;
 
+    pub fn from_local(t: i64) -> i64 {
+        t
+    }
     pub fn locale() -> (String, String) {
         let l = std::env::var("TEST_LOCALE").unwrap_or("de-DE".into());
         let (a, b) = l.split_once('-').unwrap_or((&l, ""));

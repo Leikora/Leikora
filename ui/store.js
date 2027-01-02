@@ -92,9 +92,42 @@ const ownLine = t => {
 };
 const ph = () => h('div.ph');
 const imgs = i => [i.image, i.steam && steamImg(i.steam)];
+const LOST = new Map(),
+  lostKey = i => `${norm(i.title)}|${i.steam || ''}`;
+const lostSeen = new IntersectionObserver(l => {
+  for (const { target: e, isIntersecting } of l)
+    if (isIntersecting || !e.isConnected) {
+      lostSeen.unobserve(e);
+      if (isIntersecting) search_(e);
+    }
+});
+const search_ = async e => {
+  const i = e.item,
+    k = lostKey(i);
+  if (!LOST.has(k))
+    LOST.set(
+      k,
+      api('picture', pickHit(i)).then(
+        l => l,
+        () => []
+      )
+    );
+  const l = await LOST.get(k);
+  LOST.set(k, l);
+  if (l.length && e.isConnected) e.replaceWith(pic(l, ph));
+};
+const shot = (i, first) => {
+  const l = LOST.get(lostKey(i));
+  return pic([first, ...(Array.isArray(l) ? l : []), ...imgs(i)], () => {
+    const e = ph();
+    e.item = i;
+    if (i.title && !Array.isArray(l)) lostSeen.observe(e);
+    return e;
+  });
+};
 const tileText = i => h('div.b', {}, h('b', {}, i.title), ownLine(i.title), i.gem ? gemLine(i) : '', i.demo ? demoLine(i) : h('span.price', {}, price(i)));
 const tile = i => {
-  const e = h('button.tile', { onclick: () => go('detail', pickHit(e.item)) }, pic(imgs(i), ph), shopDots(i), tileText(i));
+  const e = h('button.tile', { onclick: () => go('detail', pickHit(e.item)) }, shot(i), shopDots(i), tileText(i));
   e.item = i;
   return e;
 };
@@ -306,14 +339,15 @@ function detail(main, hit) {
   main.replaceChildren(h('div.scroll.stagey', {}, page));
   light(imgs(hit));
   const back = async d => {
-    const hero = await api('hero', { title: d.title, steam: String(d.steam || hit.steam || '') }).catch(() => null),
-      l = [hero, d.steam ? null : d.background, d.shots?.[0]?.full, d.background].map(safeImg).filter(Boolean);
+    const more = await api('heroes', { title: d.title, steam: String(d.steam || hit.steam || '') }).catch(() => []),
+      l = [...new Set([...more.slice(0, 1), d.steam ? null : d.background, d.shots?.[0]?.full, ...more.slice(1), d.background])].map(safeImg).filter(Boolean);
     if (!l.length) return page.classList.remove('lit');
     if (!page.isConnected) return;
     const e = h('img', { alt: '', draggable: false });
     e.onerror = () => (l.length ? (e.src = fleeting(l.shift())) : page.classList.remove('lit'));
     e.onload = () => {
       if (!page.isConnected) return;
+      if (e.naturalWidth < 800 && l.length) return e.onerror();
       e.classList.toggle('low', e.naturalWidth < 800);
       page.before(h('div.art.behind', {}, e));
     };
@@ -816,7 +850,7 @@ function store(main, _, top) {
       h(
         'button.feature',
         { onclick: () => go('detail', pickHit(f)) },
-        pic([f.large, ...imgs(f)], ph),
+        shot(f, f.large),
         shopDots(f),
         h(
           'div',
@@ -827,7 +861,7 @@ function store(main, _, top) {
         )
       )
     );
-    pager.replaceChildren(...feat.map((x, j) => h('button', { class: j === i ? 'on' : '', onclick: () => show(j) }, pic(imgs(x), ph), h('span', {}, x.title))));
+    pager.replaceChildren(...feat.map((x, j) => h('button', { class: j === i ? 'on' : '', onclick: () => show(j) }, shot(x), h('span', {}, x.title))));
   };
   const setFeat = l => {
     feat = l;

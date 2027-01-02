@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.7.6
+**Text and menus stay readable on any artwork, and Battle.net no longer reports an error when it signs you out.**
+
+### Improved
+- Navigation, tabs, buttons, the controller battery and other text that used to lie directly on the artwork now have a backing or a soft edge. The coloured light in the background is limited as well, so very bright artwork no longer washes out the text. This applies to all themes.
+- Humble Bundle now shows how many unredeemed keys and DRM-free games it found, instead of just “0 games”. Redeemed keys are not counted, those games are listed under the platform where you redeemed them.
+- Point at a day in the play calendar or in the chart of the last 30 days in your profile, and Leikora shows which games you played that day and for how long.
+- Large libraries stay fluid. Leikora now only draws the covers near the visible part, keeps covers it has already drawn, and waits with background work while you type or scroll. Typing in the library filter reacts at once.
+- After the start, the library is only redrawn if something in it has changed, not after every single platform. Platforms and images are refreshed a few seconds later, so you can use Leikora right away.
+- If a friend has more than three linked accounts, the friends list shows one icon and the number of the others, so the name has room again. Point at the number to see all accounts.
+- Storage moved from your profile to the settings.
+- The installer no longer ticks “Create desktop shortcut” by default.
+
+### Fixed
+- The friends list now shows which game your Steam friends are playing. Leikora now asks several places at Steam for it, because the friend data itself often does not contain the game.
+- Games without a picture in the release calendar, the store and the wishlist. Some shops list a game without a picture, or with an address that no longer exists. Leikora now looks for the right one, as it already did on the detail page.
+- In the release calendar, the “Demo” badge no longer covers the shop icons.
+- Background artwork in the store and the library was sometimes extremely blurred. That happened when a game had no wide artwork on Steam or the shop, and Leikora enlarged a small preview image instead. It now looks for other large images first, such as screenshots and artwork from the shops. If a game really has none, the store shows a soft glow in the colours of the game.
+- Battle.net asks for your password again after a few hours before it shows your game list. Leikora then waited 30 seconds at every sync and showed an error. It now notices this quickly, keeps your games and shows the date of the list with a button to update it. You only need that after buying a game. Installed games and playtime are not affected.
+- The sign-in window of Battle.net now ticks “Keep me logged in” for you, if Battle.net offers it. You can untick it.
+- After signing in again, a platform could still count as signed out for a minute.
+
+### Updating
+If you used the installer, Leikora offers this version by itself, or under Settings, About and help. You can also download `Leikora_0.7.6_x64-setup.exe` below and run it. Your library, settings and sign-ins stay.
+
 ## 0.7.5
 **The client closes after playing, even if you started more than one game, and your play history reaches further back.**
 

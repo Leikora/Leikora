@@ -508,6 +508,7 @@ const TABS = {
       );
     },
   ],
+  disk: [() => T('Speicherplatz', 'Storage'), diskPage],
   platforms: [
     () => T('Plattformen', 'Platforms'),
     box => {
@@ -526,7 +527,11 @@ const TABS = {
               'div.muted',
               {},
               [
-                T(`${games_(p.count)}, ${p.installed} installiert`, X`${games_(p.count)}, ${p.installed} installed`),
+                p.keys == null
+                  ? T(`${games_(p.count)}, ${p.installed} installiert`, X`${games_(p.count)}, ${p.installed} installed`)
+                  : T(`Offene Keys: ${p.keys}`, X`Unredeemed keys: ${p.keys}`) +
+                    ' · ' +
+                    T(`Spiele ohne Kopierschutz: ${p.count}`, X`DRM-free games: ${p.count}`),
                 p.status?.wishes ? T(`${p.status.wishes} auf der Wunschliste`, X`${p.status.wishes} on the wishlist`) : '',
                 p.client === false ? T('Client nicht installiert', 'Client not installed') : '',
                 ago(p),
@@ -547,8 +552,19 @@ const TABS = {
                 )
               : null,
             p.note && h('div.muted', {}, p.note),
+            p.keys != null &&
+              h(
+                'div.muted',
+                {},
+                T(
+                  'Eingelöste Keys zählen nicht mit. Diese Spiele stehen bei der Plattform, auf der du sie eingelöst hast.',
+                  'Redeemed keys are not counted. Those games are listed under the platform where you redeemed them.'
+                ),
+                p.docs ? ' ' + T(`Gelesene Einträge bei Humble: ${p.docs}`, X`Entries read at Humble: ${p.docs}`) : ''
+              ),
             troubled(p.id) && h('div.err', {}, troubleText(p.id)),
             p.status?.wish_error && wishTrouble(p),
+            !S.busy.has(p.id) && p.status?.out != null && signedOut(p),
             !S.busy.has(p.id) && !troubled(p.id) && p.status?.error && h('div.err', {}, p.status.error)
           ),
           h(
@@ -783,14 +799,16 @@ const TABS = {
       box.append(
         h('p', {}, `${S.st.app} ${S.st.version}`),
         appRow(),
-        check(
-          'app_updates',
-          T('Selbst nach Updates suchen', 'Check for updates automatically'),
-          T(
-            'Fragt einmal am Tag bei GitHub nach. Installiert wird nur, wenn du es anklickst.',
-            'Asks GitHub once a day. Nothing is installed unless you click it.'
-          )
-        ),
+        S.st.store
+          ? ''
+          : check(
+              'app_updates',
+              T('Selbst nach Updates suchen', 'Check for updates automatically'),
+              T(
+                'Fragt einmal am Tag bei GitHub nach. Installiert wird nur, wenn du es anklickst.',
+                'Asks GitHub once a day. Nothing is installed unless you click it.'
+              )
+            ),
         h('h2.sect', {}, T('Hilfe', 'Help')),
         opt(
           T('Rundgang', 'Tour'),

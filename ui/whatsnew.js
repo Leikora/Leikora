@@ -1,5 +1,42 @@
 const NEWS_IN = () => [
   [
+    '0.7.6',
+    [
+      [
+        'image',
+        T('Besser lesbar auf jedem Artwork', 'Easier to read on any artwork'),
+        T(
+          'Menüs, Reiter und Knöpfe haben jetzt eine eigene Fläche, und Texte heben sich vom Hintergrund ab.',
+          'Menus, tabs and buttons now have their own backing, and text stands out from the background.'
+        ),
+      ],
+      [
+        'sync',
+        T('Flüssig mit großer Bibliothek', 'Fluid with a large library'),
+        T(
+          'Suchen, Blättern und der Programmstart laufen deutlich flüssiger, auch mit Tausenden Spielen.',
+          'Searching, scrolling and starting are much smoother, even with thousands of games.'
+        ),
+      ],
+      [
+        'key',
+        T('Battle.net und Humble Bundle', 'Battle.net and Humble Bundle'),
+        T(
+          'Meldet Battle.net dich ab, bleiben deine Spiele ohne Fehlermeldung stehen. Humble Bundle zeigt offene Keys und Spiele ohne Kopierschutz.',
+          'If Battle.net signs you out, your games stay without an error. Humble Bundle shows unredeemed keys and DRM-free games.'
+        ),
+      ],
+      [
+        'clock',
+        T('Was lief an dem Tag?', 'What did you play that day?'),
+        T(
+          'Zeig in der Profilstatistik auf einen Tag, und Leikora nennt die Spiele und wie lange sie liefen.',
+          'Point at a day in your profile statistics, and Leikora lists the games and how long you played them.'
+        ),
+      ],
+    ],
+  ],
+  [
     '0.7.5',
     [
       [

@@ -52,7 +52,7 @@ function studios(main, _, top) {
     h(
       'button.tile',
       { onclick: () => go('detail', pickHit({ ...i, on: null, also: [] })) },
-      pic(imgs(i), ph),
+      shot(i),
       h('div.b', {}, h('b', {}, i.title), ownLine(i.title), i.soon ? h('span.muted', {}, inQuarter(i)) : h('span.price', {}, price(i)))
     );
   const part = s => {

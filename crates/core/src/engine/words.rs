@@ -1,5 +1,10 @@
 const WORDS: &[(&str, &str)] = &[
     (
+        "Windows hat den Autostart gesperrt. Schalte Leikora in den Windows-Einstellungen unter Apps, Autostart ein.",
+        "Windows has blocked starting with Windows. Turn Leikora on in the Windows settings under Apps, Startup.",
+    ),
+    ("Windows antwortet nicht", "Windows does not respond"),
+    (
         "Spiele kommen auch ohne Anmeldung aus dem Client. Mit Konto kommen die Spielzeiten dazu, dabei „Angemeldet bleiben“ ankreuzen.",
         "Games come from the client even without signing in. An account adds playtimes, tick “Remember me” when you sign in.",
     ),
@@ -32,7 +37,6 @@ const WORDS: &[(&str, &str)] = &[
     ("Zeigt gekaufte und gespielte Titel, auch von der Konsole", "Shows bought and played titles, including console games"),
     ("Liest die Spiele aus der itch-App. Einmal dort anmelden genügt.", "Reads the games from the itch app. Signing in there once is enough."),
     ("Startet DRM-freie Spiele direkt, auch ohne Galaxy", "Starts DRM-free games directly, even without Galaxy"),
-    ("Dazu gehören auch noch nicht eingelöste Keys", "Includes keys you have not redeemed yet"),
     (
         "Zeigt gespielte PS4- und PS5-Titel mit Spielzeit. Nie gestartete Käufe fehlen.",
         "Shows played PS4 and PS5 titles with playtime. Purchases you never started are missing.",

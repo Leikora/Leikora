@@ -44,7 +44,7 @@ function calendar(box, raw) {
       h(
         'button',
         { onclick: () => go('detail', pickHit(i)) },
-        pic(imgs(i), ph),
+        shot(i),
         h(
           'span',
           {},
@@ -93,7 +93,7 @@ function calendar(box, raw) {
             draw();
           },
         },
-        pic(imgs(g[0]), () => ''),
+        shot(g[0]),
         h('time', {}, n),
         h('span.sold', {}, on.slice(0, 3).map(dot), on.length > 3 ? h('small', {}, '+' + (on.length - 3)) : ''),
         g.some(wished) ? ico('star') : '',
@@ -242,7 +242,7 @@ function calendar(box, raw) {
                 h(
                   'button',
                   { onclick: () => go('detail', pickHit(i)) },
-                  pic(imgs(i), ph),
+                  shot(i),
                   h('span', {}, i.title),
                   h('span.sold', {}, i.shops.map(dot)),
                   demoTag(i),

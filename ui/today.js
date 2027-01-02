@@ -99,16 +99,11 @@ const suitDemo = (i, n, l) => {
   return { i, key, s, why: why.filter(Boolean) };
 };
 function demoArt(i) {
-  const box = h('div.art', {}, pic(imgs(i), ph));
+  const box = h('div.art', {}, shot(i));
   box.firstChild.classList.add('low');
-  api('hero', { title: i.title, steam: String(i.steam || '') })
-    .then(u => {
-      if (!safeImg(u)) return;
-      const e = h('img', { alt: '', draggable: false });
-      e.onload = () => box.replaceChildren(e);
-      e.src = fleeting(safeImg(u));
-    })
-    .catch(() => {});
+  wideOf(i).then(a => {
+    if (a && !a.low) box.replaceChildren(h('img', { alt: '', draggable: false, src: local(a.u) }));
+  });
   return box;
 }
 

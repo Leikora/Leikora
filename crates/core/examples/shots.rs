@@ -47,7 +47,7 @@ fn shop(ctx: &Ctx, m: &str, a: &Value) -> Option<Value> {
         "store_pool" => store::pool(ctx, &text("shop")),
         "gems" => browse::gems(ctx).map(|g| json!(g)),
         "freebies" => profile::freebies(ctx, false),
-        "hero" => store::hero(ctx, &text("steam"), &text("title")),
+        "heroes" => Ok(store::heroes(ctx, &text("steam"), &text("title"))),
         "radar" => Ok(radar::states(ctx, &list("ids"))),
         "store_tags" => Ok(store::tags_of(ctx, &list("ids"))),
         "calendar" => Ok(json!([])),

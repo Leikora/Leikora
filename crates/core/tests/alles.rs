@@ -643,6 +643,9 @@ fn neue_launcher_und_katalog() {
     assert!(on(ask("state", json!({}))["platforms"].clone()).len() > 15);
     ask("login", json!({"platform": "humble"}));
     ask("sync", json!({"platform": "humble"}));
+    let p = ask("state", json!({}));
+    let p = p["platforms"].as_array().unwrap().iter().find(|p| p["id"] == "humble").unwrap();
+    assert!(p["keys"].as_u64() > Some(0) && p["count"].as_u64() > Some(0), "{p}");
     let h: Vec<_> = e.ctx.db.entries().unwrap().into_iter().filter(|e| e.platform == "humble").collect();
     assert_eq!(
         (h.len(), h.iter().find(|x| x.id == "alpha").unwrap().installed, h.iter().any(|x| x.id == "key:k1"), h.iter().any(|x| x.id == "key:k2")),
@@ -1497,7 +1500,7 @@ fn freunde_aller_plattformen() {
     let of = |p: &str, fresh: bool| ask("mates", json!({"platform": p, "fresh": fresh}));
     let rows = |v: &Value| v.arr("/list").iter().map(|f| format!("{}|{}|{}", f.s("/name"), f.s("/state"), f.s("/game"))).collect::<Vec<_>>();
     for (p, want) in [
-        ("steam", vec!["Mirko|offline|", "Jule_HH|online|Runen & Ruinen", "nachtfalter|offline|"]),
+        ("steam", vec!["Mirko|offline|", "Jule_HH|online|Runen & Ruinen", "nachtfalter|online|Eigenes Spiel"]),
         ("xbox", vec!["Mirko#1204|online|Synthwave Racer - Nachtfahrt", "Fjordkatze|away|", "Tide 09|offline|"]),
         ("playstation", vec!["jule-hh|offline|", "Kapitaen_Tom|online|Moorgeister"]),
         ("epic", vec!["Leuchtturmwart|online|Runen & Ruinen", "Sandbank|away|", "Boje_7|offline|"]),
@@ -1549,6 +1552,21 @@ fn freunde_aller_plattformen() {
     ask("logout", json!({"platform": "xbox"}));
     assert!(e.ctx.db.cached("mates_xbox", i64::MAX).is_none() && e.ctx.db.secret("xbox_session").is_none());
     assert_eq!(ask("mates", json!({})).arr("/from").len(), 6);
+}
+
+#[test]
+fn steam_freunde_im_spiel() {
+    use std::sync::atomic::Ordering::SeqCst;
+    let _allein = mock::alone();
+    let d = folder("leikora-imspiel");
+    let (e, _) = mock::engine(&d);
+    mock::MATES.store(4, SeqCst);
+    e.call("login", json!({"platform": "steam"})).unwrap();
+    let v = e.call("mates", json!({"platform": "steam", "fresh": true})).unwrap();
+    mock::MATES.store(0, SeqCst);
+    let rows: Vec<String> = v.arr("/list").iter().map(|f| format!("{}|{}|{}", f.s("/name"), f.s("/state"), f.s("/game"))).collect();
+    assert_eq!(rows[..3], ["Deichkind|online|Runen & Ruinen", "Sandbank|online|Muschelsuche", "Dünengras|away|"]);
+    assert_eq!(e.ctx.db.cached("mates_steam_how", 60).unwrap(), "Kontodaten 0, Übersicht 1, gesamt 2");
 }
 
 #[test]
@@ -1760,4 +1778,63 @@ fn nintendo_nennt_die_letzten_tage() {
     let l: Vec<_> = e.ctx.db.sessions().unwrap().into_iter().map(|s| (s.key, s.secs, s.src)).collect();
     assert_eq!(l, [("inselleben".to_string(), 4800, "nintendo".to_string())], "jeder Tag steht nur einmal da");
     assert_eq!(e.call("activity", json!({})).unwrap()["log"][0][4], 3);
+}
+
+#[test]
+fn hintergrundbilder() {
+    let _allein = mock::alone();
+    let (e, _) = mock::engine(&folder("leikora-hintergrund"));
+    let ask = |steam: &str, title: &str| e.call("heroes", json!({"steam": steam, "title": title})).unwrap();
+    let l = ask("1009", "Moorgeister");
+    assert!(l[0].as_str().unwrap().contains("1009/library_hero.jpg") && l[1].as_str().unwrap().ends_with("1009/ss_1.jpg"));
+    assert!(ask("", "VALORANT").as_array().unwrap().iter().all(|u| u.as_str().unwrap().starts_with("https://")));
+    assert_eq!(ask("", "Gibt es nicht 77"), json!([]));
+    let small = |a: Value| e.call("picture", a).unwrap();
+    assert!(small(json!({"title": "Moorgeister"}))[0].as_str().unwrap().contains("1009/header.jpg?t=1"), "die Nummer findet sich über den Titel");
+    assert_eq!(small(json!({"title": "Gibt es nicht 77"})), json!([]));
+}
+#[test]
+fn bibliothek_nur_bei_aenderung() {
+    let _allein = mock::alone();
+    let (e, _) = mock::engine(&folder("leikora-stand"));
+    e.call("sync", json!({"platform": "steam"})).unwrap();
+    let ask = |have: i64| e.call("library", json!({ "have": have })).unwrap();
+    let all = ask(-1);
+    let (rev, n) = (all["rev"].as_i64().unwrap(), all["list"].as_array().unwrap().len());
+    assert!(n > 0 && e.call("library", json!({})).unwrap() == all["list"]);
+    e.ctx.db.set_kv("egal", &1).unwrap();
+    assert_eq!(ask(rev), json!({ "rev": rev }), "fremde Einträge ändern die Bibliothek nicht");
+    e.call("meta", json!({"key": all["list"][0]["key"], "set": {"rating": 3}})).unwrap();
+    let new = ask(rev);
+    assert!(new["rev"] != all["rev"] && new["list"][0]["rating"] == 3);
+}
+#[test]
+fn battlenet_meldet_ab_ohne_fehler() {
+    let _allein = mock::alone();
+    let d = folder("leikora-battlenet");
+    let sync = |e: &std::sync::Arc<Engine>| {
+        e.call("sync", json!({"platform": "battlenet"})).unwrap();
+        let p = e.call("state", json!({})).unwrap();
+        let p = p["platforms"].as_array().unwrap().iter().find(|p| p["id"] == "battlenet").unwrap().clone();
+        (p["status"]["error"].clone(), p["status"]["out"].clone(), p["count"].as_u64().unwrap())
+    };
+    let n = {
+        let (e, _) = mock::engine(&d);
+        e.call("login", json!({"platform": "battlenet"})).unwrap();
+        let (err, out, n) = sync(&e);
+        assert!(err.is_null() && out.is_null() && n >= 3);
+        n
+    };
+    let host = std::sync::Arc::new(mock::TestHost::default());
+    let e = Engine::new(d.join("daten"), host.clone(), Some(mock::upstream())).unwrap();
+    *host.bad.lock().unwrap() = true;
+    let (err, out, m) = sync(&e);
+    assert!(err.is_null(), "abgemeldet ist kein Fehler: {err}");
+    assert!(out.as_i64().unwrap() > 0 && m == n);
+    let asked = *host.silent.lock().unwrap();
+    e.sync("battlenet").unwrap();
+    assert_eq!(*host.silent.lock().unwrap(), asked, "im Hintergrund wird nicht ständig neu versucht");
+    *host.bad.lock().unwrap() = false;
+    e.call("login", json!({"platform": "battlenet"})).unwrap();
+    assert!(sync(&e).1.is_null(), "nach dem Anmelden ist sofort alles wieder gut");
 }

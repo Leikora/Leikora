@@ -88,6 +88,33 @@ fn shelf(e: &std::sync::Arc<leikora_core::engine::Engine>) {
     e.ctx.db.set_kv("track_since", &(now - 360 * 86400)).unwrap();
     e.call("settings", json!({"set": {"lang": "en", "country": "US", "setup_done": true, "tour_done": true}})).unwrap();
 }
+fn crowd(e: &std::sync::Arc<leikora_core::engine::Engine>, n: usize) {
+    use leikora_core::model::Entry;
+    let now = leikora_core::sys::now();
+    for (i, p) in ["steam", "epic", "gog", "xbox"].into_iter().enumerate() {
+        let mut l: Vec<Entry> = e.ctx.db.entries().unwrap().into_iter().filter(|x| x.platform == p).collect();
+        l.extend((i..n).step_by(4).map(|k| {
+            let id = format!("{}", 900_000 + k);
+            Entry {
+                platform: p.into(),
+                title: format!(
+                    "{} {} {k}",
+                    ["Alte", "Blaue", "Dunkle", "Ferne", "Kleine", "Letzte", "Stille", "Wilde"][k * 7 % 8],
+                    ["Festung", "Insel", "Reise", "Stadt", "Werft"][k * 3 % 5]
+                ),
+                owned: true,
+                cover: Some(format!("https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/{id}/library_600x900.jpg")),
+                hero: Some(format!("https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/{id}/library_hero.jpg")),
+                playtime_min: (k * 37 % 900) as u64,
+                last_played: (k % 3 == 0).then_some(now - k as i64 * 40_000),
+                extra: json!({"ach": [k % 20, 40], "since": now - k as i64 * 50_000}),
+                id,
+                ..Default::default()
+            }
+        }));
+        e.ctx.db.replace_platform(p, &l).unwrap();
+    }
+}
 fn main() {
     *mock::RELEASE.lock().unwrap() = "0.8.0".into();
     let d = std::env::temp_dir().join("leikora-vorschau");
@@ -183,6 +210,9 @@ fn main() {
         {
             e.call("diary_set", json!({"key": k, "mood": m, "text": t, "at": now - i as i64 * 9 * 86400})).unwrap();
         }
+    }
+    if let Some(n) = std::env::var("TEST_CROWD").ok().and_then(|n| n.parse().ok()) {
+        crowd(&e, n)
     }
     if std::env::var_os("TEST_FRONT").is_some() {
         e.clone().background()

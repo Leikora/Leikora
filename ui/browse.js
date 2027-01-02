@@ -415,7 +415,7 @@ function browse(main, _, top) {
     const e = h(
       'button.brow',
       { onclick: () => go('detail', pickHit(i)) },
-      pic(imgs(i), ph),
+      shot(i),
       h(
         'div',
         {},

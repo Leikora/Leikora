@@ -19,6 +19,9 @@ pub fn newer(new: &str, old: &str) -> bool {
 }
 
 pub fn latest(ctx: &Ctx, fresh: bool) -> Result<Value> {
+    if crate::sys::packaged().is_some() {
+        return Ok(json!({"now": env!("CARGO_PKG_VERSION"), "newer": false, "store": true}));
+    }
     let v = match ctx.db.cached("app_release", if fresh { 60 } else { 20 * 3600 }) {
         Some(v) => v,
         None => {

@@ -664,7 +664,7 @@ function pMoney(box, d) {
                     h(
                       'button.mini',
                       { onclick: () => go('detail', pickHit(w)) },
-                      pic(imgs(w), ph),
+                      shot(w),
                       h('div', {}, h('b', {}, w.title), h('span.muted', {}, passOf(w.title).join(', ')))
                     )
                   )

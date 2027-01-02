@@ -47,11 +47,13 @@ const HELPER: &str = r#"
 "#;
 
 #[cfg(not(windows))]
-fn keep_signed_in(_: &WebviewWindow) {}
+fn keep_signed_in(_: &WebviewWindow) -> String {
+    String::new()
+}
 #[cfg(windows)]
-fn keep_signed_in(w: &WebviewWindow) {
+fn keep_signed_in(w: &WebviewWindow) -> String {
     use webview2_com::{GetCookiesCompletedHandler, Microsoft::Web::WebView2::Win32::ICoreWebView2_2};
-    use windows_core::{Interface, BOOL, PCWSTR};
+    use windows_core::{Interface, BOOL, PCWSTR, PWSTR};
     let (tx, rx) = mpsc::channel();
     let _ = w.with_webview(move |v| unsafe {
         let later = std::time::UNIX_EPOCH.elapsed().map_or(0.0, |d| d.as_secs_f64()) + 60.0 * 86400.0;
@@ -61,26 +63,35 @@ fn keep_signed_in(w: &WebviewWindow) {
             jar.GetCookies(
                 PCWSTR::null(),
                 &GetCookiesCompletedHandler::create(Box::new(move |_, list| {
-                    let (mut n, mut session) = (0, BOOL::default());
+                    let (mut n, mut session, mut all) = (0, BOOL::default(), vec![]);
                     if let Some(l) = list {
                         l.Count(&mut n)?;
                         for i in 0..n {
                             let c = l.GetValueAtIndex(i)?;
                             c.IsSession(&mut session)?;
+                            let (mut name, mut ends) = (PWSTR::null(), 0.0);
+                            c.Name(&mut name)?;
+                            c.Expires(&mut ends)?;
+                            let days = (ends - (later - 60.0 * 86400.0)) / 86400.0;
+                            all.push(format!(
+                                "{} {}",
+                                webview2_com::take_pwstr(name),
+                                if session.as_bool() { "Sitzung".into() } else { format!("{days:.1} T") }
+                            ));
                             if session.as_bool() {
                                 c.SetExpires(later)?;
                                 keep.AddOrUpdateCookie(&c)?;
                             }
                         }
                     }
-                    let _ = tx.send(());
+                    let _ = tx.send(all.join(", "));
                     Ok(())
                 })),
             )
         };
         let _ = ask();
     });
-    let _ = rx.recv_timeout(Duration::from_secs(4));
+    rx.recv_timeout(Duration::from_secs(4)).unwrap_or_default()
 }
 
 struct Desktop {
@@ -161,6 +172,9 @@ impl Host for Desktop {
         let _ = self.app.emit_to("main", event, payload);
     }
     fn notify(&self, title: &str, text: &str) {
+        if leikora_core::sys::packaged().is_some() && leikora_core::sys::toast(title, text).is_ok() {
+            return;
+        }
         let _ = self.app.notification().builder().title(title).body(text).show();
     }
     fn forget_login(&self, platform: &str) {
@@ -211,6 +225,8 @@ impl Host for Desktop {
         let (seen, who, reads) = (alive.clone(), f.platform.clone(), f.wait.is_some());
         let begun = Arc::new(AtomicBool::new(false));
         let begin = begun.clone();
+        let asked = Arc::new(Mutex::new(None::<Instant>));
+        let (form, asking) = (f.form.filter(|_| silent), asked.clone());
         let w = WebviewWindowBuilder::new(&self.app, &label, WebviewUrl::External(url))
             .title(format!("{} – {APP_NAME}", say("Anmelden", "Sign in")))
             .inner_size(560.0, 760.0)
@@ -224,6 +240,7 @@ impl Host for Desktop {
             .on_new_window(|u, _| if u.scheme() == "https" || u.as_str() == "about:blank" { NewWindowResponse::Allow } else { NewWindowResponse::Deny })
             .on_navigation(move |u| {
                 nav_log.add(&format!("Seite {}{}", u.host_str().unwrap_or(""), u.path()));
+                *asking.lock().unwrap_or_else(|e| e.into_inner()) = form.filter(|p| u.path().starts_with(p)).map(|_| Instant::now());
                 if let Some(d) = u.as_str().strip_prefix(LOGIN_SENTINEL) {
                     let _ = nav.send(percent(d).and_then(|s| serde_json::from_str(&s).ok()));
                     return false;
@@ -257,6 +274,10 @@ impl Host for Desktop {
             if silent && reads && !begun.load(Ordering::Relaxed) && start.elapsed().as_secs() > 60 {
                 break Ok(Some(json!({"out": true})));
             }
+            if asked.lock().unwrap_or_else(|e| e.into_inner()).is_some_and(|t| t.elapsed().as_secs() > 8) {
+                log.add("Anmeldeseite, abgemeldet");
+                break Ok(Some(json!({"out": true})));
+            }
             match rx.recv_timeout(Duration::from_secs(1)) {
                 Err(mpsc::RecvTimeoutError::Timeout)
                     if Instant::now() < end || reads && alive.lock().unwrap_or_else(|e| e.into_inner()).elapsed().as_secs() < 90 => {}
@@ -286,8 +307,8 @@ impl Host for Desktop {
             Ok(None) => "Fenster geschlossen",
             Err(_) => "Zeit abgelaufen",
         });
-        if let Ok(Some(_)) = &r {
-            keep_signed_in(&w)
+        if r.as_ref().is_ok_and(|v| v.as_ref().is_some_and(|v| v["out"] != true)) {
+            log.add(&format!("Cookies: {}", keep_signed_in(&w)))
         }
         let _ = w.destroy();
         drop(open);
@@ -703,7 +724,22 @@ fn farbe() {
 const OLD: [&str; 3] = ["de.scarala.leikora", "de.scarala.playfolio", "de.scarala.spielregal"];
 
 fn home(app: &AppHandle) -> tauri::Result<std::path::PathBuf> {
-    Ok(app.path().local_data_dir()?.join("Leikora").join("data"))
+    let local = app.path().local_data_dir()?;
+    Ok(match leikora_core::sys::packaged() {
+        Some(p) => local.join("Packages").join(p).join("LocalState").join("data"),
+        None => local.join("Leikora").join("data"),
+    })
+}
+fn bring(from: &std::path::Path, to: &std::path::Path) -> std::io::Result<()> {
+    let db = "bibliothek.db";
+    if to.join(db).exists() || !from.join(db).exists() {
+        return Ok(());
+    }
+    let part = to.with_extension("neu");
+    let _ = std::fs::remove_dir_all(&part);
+    tidy::copy(from, &part)?;
+    let _ = std::fs::remove_dir_all(to);
+    std::fs::rename(&part, to)
 }
 fn take_over(local: &std::path::Path, dir: &std::path::Path, tries: u32) -> bool {
     let db = "bibliothek.db";
@@ -801,7 +837,11 @@ fn main() {
         .setup(|app| {
             let (dir, local) = (home(app.handle())?, app.path().local_data_dir()?);
             let first = !dir.join("bibliothek.db").exists();
-            if !take_over(&local, &dir, 32) {
+            if leikora_core::sys::packaged().is_some() {
+                if let Err(e) = bring(&local.join("Leikora").join("data"), &dir) {
+                    eprintln!("{e}")
+                }
+            } else if !take_over(&local, &dir, 32) {
                 let h = app.handle().clone();
                 app.dialog()
                     .message("Eine ältere Version läuft noch. Beende sie, auch im Infobereich neben der Uhr, und starte Leikora dann noch einmal. Deine Bibliothek zieht dabei um.\n\nAn older version is still running. Quit it, also in the notification area, and start Leikora again. Your library then moves along.")
@@ -831,7 +871,7 @@ fn main() {
             if let Some(e) = ENGINE.get() {
                 e.keep_autostart()
             }
-            let auto = std::env::args().any(|a| a == "--hintergrund");
+            let auto = std::env::args().any(|a| a == "--hintergrund") || leikora_core::sys::from_task();
             let how = setting("start_as");
             let small = auto && how == "min";
             let silent = auto && !small && how != "open";
@@ -900,6 +940,29 @@ fn main() {
 fn prozent() {
     assert_eq!(percent("%7B%22a%22%3A%22%C3%A4%22%7D").unwrap(), "{\"a\":\"ä\"}");
     assert!(percent("%zz").is_none() && percent("%4").is_none());
+}
+#[test]
+fn mitbringen() {
+    let b = std::env::temp_dir().join(format!("pf-mitbringen-{}", std::process::id()));
+    let (from, to) = (b.join("Leikora/data"), b.join("Packages/x/LocalState/data"));
+    bring(&from, &to).unwrap();
+    assert!(!to.exists());
+    for (f, t) in [
+        ("bibliothek.db", "alt"),
+        ("anmeldung/gog/EBWebView/Default/Network/Cookies", "k"),
+        ("EBWebView/Default/Cache/f", "viel"),
+        ("EBWebView/ShaderCache/f", "viel"),
+    ] {
+        std::fs::create_dir_all(from.join(f).parent().unwrap()).unwrap();
+        std::fs::write(from.join(f), t).unwrap()
+    }
+    bring(&from, &to).unwrap();
+    assert!(to.join("anmeldung/gog/EBWebView/Default/Network/Cookies").is_file() && from.join("bibliothek.db").is_file());
+    assert!(!to.join("EBWebView/Default/Cache").exists() && !to.join("EBWebView/ShaderCache").exists());
+    std::fs::write(from.join("bibliothek.db"), "anders").unwrap();
+    bring(&from, &to).unwrap();
+    assert_eq!(std::fs::read_to_string(to.join("bibliothek.db")).unwrap(), "alt");
+    let _ = std::fs::remove_dir_all(b);
 }
 #[test]
 fn umzug() {

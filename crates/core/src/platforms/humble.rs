@@ -79,7 +79,7 @@ fn app() -> Vec<Value> {
 
 impl Connector for Humble {
     fn info(&self) -> PlatformInfo {
-        info("humble", "Humble Bundle", "#cb272c", true, "Dazu gehören auch noch nicht eingelöste Keys")
+        info("humble", "Humble Bundle", "#cb272c", true, "")
     }
     fn shop_names(&self) -> &'static [&'static str] {
         &["Humble Store"]
@@ -150,6 +150,7 @@ impl Connector for Humble {
         if p["docs"].as_u64() > Some(0) && p["groups"] == 0 && !p.s("/fields").contains("entitlements") {
             bail!("Humble hat {} Einträge geliefert, die Leikora nicht lesen kann ({})", p["docs"], p.s("/fields"))
         }
+        ctx.db.set_kv("docs_humble", &p["docs"].as_u64().unwrap_or(0))?;
         ctx.db.set_secret("humble", p)
     }
     fn action(&self, _: &Ctx, e: &Entry, a: Action) -> Result<Launch> {

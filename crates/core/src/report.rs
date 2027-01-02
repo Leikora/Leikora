@@ -85,8 +85,14 @@ pub fn build(ctx: &Ctx, dir: &Path, platforms: &Value, settings: &Value, a: &Val
     names.push(settings.s("/profile_name"));
     names.extend(ctx.db.cached_all("who").unwrap_or_default().iter().map(|c| c.1.s("/name")));
     names.sort_by_key(|n| std::cmp::Reverse(n.len()));
-    let mut o =
-        format!("{} {}\nWindows: {}\nFenster: {}\nInstalliert: {}\n", crate::APP_NAME, env!("CARGO_PKG_VERSION"), sys::windows(), a.s("/ua"), sys::installed());
+    let mut o = format!(
+        "{} {}\nWindows: {}\nFenster: {}\nInstalliert: {}\n",
+        crate::APP_NAME,
+        env!("CARGO_PKG_VERSION"),
+        sys::windows(),
+        a.s("/ua"),
+        if sys::packaged().is_some() { "Microsoft Store".to_string() } else { sys::installed().to_string() }
+    );
     let region = ctx.region();
     o += &format!("Sprache: {}, Land: {}, Währung: {}\nErstellt: {}\n\n## Plattformen\n", region.2, region.0, region.1, stamp(sys::now()));
     for p in

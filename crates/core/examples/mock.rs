@@ -235,12 +235,12 @@ fn route(path: &str, method: &str, body: &str) -> (u16, Value) {
                 ]}
             }]}}) }
         "/api.steampowered.com/IStoreBrowseService/GetItems/v1/" if DEMO.load(std::sync::atomic::Ordering::SeqCst) && q.contains("%3A6") => json!({"response": {"store_items": (6000..6140usize).filter(|n| q.contains(&n.to_string())).map(|n| json!({
-            "appid": n, "name": "x", "tags": (0..5).map(|k| json!({"tagid": TAGS[(n * 5 + k * k + n / 7) % TAGS.len()].0})).collect::<Vec<_>>()
+            "appid": n, "name": "x", "screenshots": {"all_ages_screenshots": [{"filename": format!("steam/apps/{n}/ss_1.jpg")}]}, "tags": (0..5).map(|k| json!({"tagid": TAGS[(n * 5 + k * k + n / 7) % TAGS.len()].0})).collect::<Vec<_>>()
         })).collect::<Vec<_>>()}}),
         "/api.steampowered.com/IStoreBrowseService/GetItems/v1/" => json!({"response": {"store_items": GAMES.iter().filter(|g| q.contains(g.0)).map(|g| json!({"appid": g.0.parse::<u32>().unwrap(), "name": g.1, "is_early_access": match g.0 { "1010" => !READY.load(std::sync::atomic::Ordering::SeqCst), "1012" => true, _ => false }, "related_items": if g.0 == "1007" || g.0 == "1010" && READY.load(std::sync::atomic::Ordering::SeqCst) { json!({"demo_appid": [8000]}) } else { Value::Null }, "best_purchase_option": {"final_price_in_cents": "1999"}, "assets": {
             "header": "header.jpg", "asset_url_format": format!("steam/apps/{}/${{FILENAME}}?t=1", g.0), "library_capsule": "abc/library_600x900.jpg",
             "library_hero": "library_hero.jpg"
-        },
+        }, "screenshots": {"all_ages_screenshots": [{"filename": format!("steam/apps/{}/ss_1.jpg", g.0)}]},
             "tags": (0..5).map(|n| json!({
                 "tagid": TAGS[(g.0.parse::<usize>().unwrap() * 3 + n * n) % TAGS.len()].0, "weight": 100 - n
             })).collect::<Vec<_>>(), "basic_info": {"developers": [{"name": STUDIOS[g.0.parse::<usize>().unwrap() % 4]}]}, "release": {"steam_release_date": 1300000000 + (g.0.parse::<i64>().unwrap() - 1000) * 31_000_000},
@@ -269,16 +269,24 @@ fn route(path: &str, method: &str, body: &str) -> (u16, Value) {
                 "months": [{"rtime_month": 1704096000, "appid": [a(1002, 7200), a(1006, 36000), a(1007, 9000)]}, {"rtime_month": 1717225200, "appid": [a(1006, 1800), a(9100, 90000), a(1003, 0)]}, {"rtime_month": 1672560000, "appid": [a(1002, 999999)]}]
             }}}}) }
         "/api.steampowered.com/ISaleFeatureService/GetUserYearInReview/v1/" => json!({"response": {}}),
+        "/api.steampowered.com/IFriendsListService/GetFriendsList/v1/" if MATES.load(std::sync::atomic::Ordering::SeqCst) == 4 => json!({"response": {"friendslist": {"friends": [
+            {"ulfriendid": "76561197960265729", "efriendrelationship": 3}, {"ulfriendid": "76561197960265730", "efriendrelationship": 3}, {"ulfriendid": "76561197960265731", "efriendrelationship": 3}
+        ]}}}),
+        "/api.steampowered.com/ISteamUserOAuth/GetUserSummaries/v2/" if q.contains("76561197960265729") => { assert!(q.contains("access_token=")); json!({"players": [
+            {"steamid": "76561197960265729", "personastate": 3, "gameid": "1006"}, {"steamid": "76561197960265730", "personastate": 3}
+        ]}) }
+        "/steamcommunity.com/miniprofile/2/json/" => json!({"level": 3, "persona_name": "Sandbank", "in_game": {"name": "Muschelsuche", "is_non_steam": true}}),
+        "/steamcommunity.com/miniprofile/3/json/" => json!({"level": 3, "persona_name": "Dünengras"}),
         "/api.steampowered.com/IFriendsListService/GetFriendsList/v1/" => json!({"response": {"friendslist": {"friends": [
             {"ulfriendid": "801", "efriendrelationship": 3}, {"ulfriendid": "802", "efriendrelationship": 3}, {"ulfriendid": "803", "efriendrelationship": 3},
             {"ulfriendid": "899", "efriendrelationship": 2}
         ]}}}),
         "/api.steampowered.com/IPlayerService/GetPlayerLinkDetails/v1/" => { let hex = |c: &str| c.repeat(40); let who = [
-            ("7656", "Scarala"), ("801", "Mirko"), ("802", "Jule_HH"), ("803", "nachtfalter")
+            ("76561197960265729", "Deichkind"), ("76561197960265730", "Sandbank"), ("76561197960265731", "Dünengras"), ("7656", "Scarala"), ("801", "Mirko"), ("802", "Jule_HH"), ("803", "nachtfalter")
         ]; json!({"response": {"accounts": who.iter().filter(|a| q.contains(&format!("={}", a.0))).map(|a| json!({
             "public_data": {"steamid": a.0, "persona_name": a.1, "sha_digest_avatar": hex(if a.0 == "803" { "0" } else { "a" })},
             "private_data": {
-                "persona_state": if a.0 == "802" { 1 } else { 0 }, "game_id": if a.0 == "802" { json!(if FAMILY.load(std::sync::atomic::Ordering::SeqCst) == 1 { "1012" } else { "1006" }) } else { Value::Null }, "game_extra_info": if a.0 == "802" { json!("Runen & Ruinen") } else { Value::Null }
+                "persona_state": if a.0 == "802" { 1 } else if a.0.len() > 9 { 3 } else { 0 }, "game_id": if a.0 == "802" { json!(if FAMILY.load(std::sync::atomic::Ordering::SeqCst) == 1 { "1012" } else { "1006" }) } else if a.0 == "803" { json!("9876543210123456789") } else { Value::Null }, "game_extra_info": if a.0 == "803" { json!("Eigenes Spiel") } else { Value::Null }
             }
         })).collect::<Vec<_>>()}}) }
         "/api.steampowered.com/ISteamNews/GetNewsForApp/v2/" => { let id = q.split("appid=").nth(1).unwrap().split('&').next().unwrap(); let n: i64 = id.parse().unwrap(); let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() as i64;
@@ -1324,6 +1332,7 @@ impl Host for TestHost {
             "steam" => json!({"token": jwt()}),
             "playstation" => json!({"npsso": "abc123"}),
             "ubisoft" => json!({"ticket": "t", "sessionId": "s", "userId": "u1", "rememberMeTicket": "r", "expiration": "2020-01-01T00:00:00Z"}),
+            "battlenet" if silent && *self.bad.lock().unwrap() => json!({"out": true}),
             "battlenet" => {
                 json!({"games": [{"titleId": 4613486, "name": "Diablo IV"}, {"titleId": 1465140039u64, "name": "HS"}], "classic": [{"name": "Diablo II"}]})
             }

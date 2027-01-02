@@ -89,6 +89,9 @@ pub struct WebLogin {
 
     #[serde(skip)]
     pub wait: Option<u64>,
+
+    #[serde(skip)]
+    pub form: Option<&'static str>,
 }
 impl WebLogin {
     pub fn catch_url(&self, u: &url::Url) -> Option<Value> {

@@ -5,6 +5,12 @@ use serde_json::json;
 pub struct BattleNet;
 
 const DRIVER: &str = r#"
+if(location.pathname.startsWith('/login') && !window.pfKeep){
+  window.pfKeep=setInterval(()=>{ if(!document.querySelector('input[type=password]')) return;
+    const l=[...document.querySelectorAll('input[type=checkbox]')],
+      c=l.find(x=>/persist|remember|keep/i.test(x.name+' '+x.id)) || (l.length===1 && l[0]);
+    if(c){ clearInterval(window.pfKeep); if(!c.checked) c.click(); } },400);
+}
 if(location.host==='account.battle.net' && !location.pathname.startsWith('/login')){
   PF.get('/api/games-and-subs').then(async g=>{ if(!g||!g.gameAccounts) return;
     const c=await PF.get('/api/classic-games').catch(()=>null);
@@ -109,7 +115,8 @@ impl Connector for BattleNet {
         Ok(Some(out))
     }
     fn login(&self, _: &Ctx) -> Option<WebLogin> {
-        login("battlenet", "https://account.battle.net/games", &["account.battle.net"], DRIVER)
+        let hosts = ["account.battle.net", "eu.account.battle.net", "us.account.battle.net", "kr.account.battle.net", "tw.account.battle.net"];
+        login("battlenet", "https://account.battle.net/games", &hosts, DRIVER).map(|l| WebLogin { form: Some("/login"), ..l })
     }
     fn finish_login(&self, ctx: &Ctx, p: &Value) -> Result<()> {
         ctx.db.set_secret("battlenet", p)

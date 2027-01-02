@@ -29,7 +29,7 @@ function pStats(box, d) {
   const years = [...new Set([new Date().getFullYear(), ...[...d.days.keys()].map(k => +k.slice(0, 4))])].sort((a, b) => b - a),
     hb = h('div'),
     cb = h('div');
-  const drawHeat = () => hb.replaceChildren(heat(d.days, ST.year));
+  const drawHeat = () => hb.replaceChildren(heat(d, ST.year));
   drawHeat();
   const drawCols = () => {
     const t = new Date();
@@ -42,7 +42,7 @@ function pStats(box, d) {
           v: m,
           x: hours(m),
           t: i % 5 === 4 ? x.getDate() + '.' : '',
-          tip: x.toLocaleDateString(loc(), { weekday: 'short', day: 'numeric', month: 'short' }) + ': ' + (m ? hours(m) : '0 h'),
+          tip: dayTip(d, x, { month: 'short' }),
         };
       });
     else

@@ -224,12 +224,75 @@ pub(crate) fn persons(ctx: &Ctx, tok: &str, ids: &[String]) -> Result<Vec<Value>
             let avatar = if h.chars().all(|c| c == '0') { "fef49e7fa7e1997310d705b2a6158ff8dc1cdfeb".into() } else { h };
             out.push(json!({
                 "id": p["steamid"], "name": p["persona_name"], "avatar": format!("https://avatars.steamstatic.com/{avatar}_full.jpg"),
-                "playing": a.at("/private_data/game_extra_info"), "app": a.s("/private_data/game_id"), "online": a.at("/private_data/persona_state").as_i64().unwrap_or(0) > 0,
+                "playing": a.at("/private_data/game_extra_info"), "app": app_of(&a.s("/private_data/game_id")), "online": a.at("/private_data/persona_state").as_i64().unwrap_or(0) > 0,
                 "state": a.at("/private_data/persona_state"), "seen": a.at("/private_data/last_seen_online")
             }));
         }
     }
+    let (first, asked) = (playing(&out), seek_games(ctx, tok, &mut out));
+    name_games(ctx, &mut out);
+    ctx.db.cache("mates_steam_how", &json!(format!("Kontodaten {first}, Übersicht {asked}, gesamt {}", playing(&out))));
     Ok(out)
+}
+fn playing(l: &[Value]) -> usize {
+    l.iter().filter(|p| !p.s("/playing").is_empty() || !p.s("/app").is_empty()).count()
+}
+fn seek_games(ctx: &Ctx, tok: &str, l: &mut [Value]) -> String {
+    let open = |p: &Value| p["online"] == true && p.s("/playing").is_empty() && p.s("/app").is_empty();
+    let mut said = "0".to_string();
+    let ids: Vec<String> = l.iter().filter(|p| open(p)).map(|p| p.s("/id")).collect();
+    for part in ids.chunks(100) {
+        let r = ctx.http.get(&format!("{API}/ISteamUserOAuth/GetUserSummaries/v2/")).query(&[("access_token", tok), ("steamids", &part.join(","))]);
+        match json(r) {
+            Ok(v) => {
+                let found: Vec<&Value> = v.arr("/players").iter().chain(v.arr("/response/players")).filter(|p| p["gameid"].is_string()).collect();
+                said = found.len().to_string();
+                for p in l.iter_mut() {
+                    if let Some(f) = found.iter().find(|f| f.s("/steamid") == p.s("/id")) {
+                        (p["playing"], p["app"]) = (f["gameextrainfo"].clone(), json!(app_of(&f.s("/gameid"))))
+                    }
+                }
+            }
+            Err(e) => said = format!("{e:#}"),
+        }
+    }
+    let rest: Vec<&mut Value> = l.iter_mut().filter(|p| open(p)).take(24).collect();
+    let next = std::sync::Mutex::new(rest.into_iter());
+    std::thread::scope(|t| {
+        for _ in 0..4 {
+            t.spawn(|| loop {
+                let Some(p) = next.lock().unwrap_or_else(|e| e.into_inner()).next() else { break };
+                let Some(n) = p.s("/id").parse::<u64>().ok().and_then(|i| i.checked_sub(76_561_197_960_265_728)) else { continue };
+                let mini = store::cached_for(ctx, &format!("mini_{n}"), 100, 100, || {
+                    Ok(json(ctx.http.get(&format!("https://steamcommunity.com/miniprofile/{n}/json/")))?["in_game"]["name"].take())
+                });
+                if let Ok(Value::String(g)) = mini {
+                    p["playing"] = json!(g)
+                }
+            });
+        }
+    });
+    said
+}
+fn app_of(game: &str) -> String {
+    let n: u64 = game.parse().unwrap_or(0);
+    if n >> 24 == 0 && n > 0 {
+        n.to_string()
+    } else {
+        String::new()
+    }
+}
+fn name_games(ctx: &Ctx, l: &mut [Value]) {
+    let open = |p: &Value| p.s("/playing").is_empty() && !p.s("/app").is_empty();
+    let own = |id: &str| ctx.db.entry("steam", id).ok().flatten().map(|e| e.title);
+    let mut ids: Vec<String> = l.iter().filter(|p| open(p)).map(|p| p.s("/app")).filter(|i| own(i).is_none()).collect();
+    ids.sort();
+    ids.dedup();
+    let names = if ids.is_empty() { Default::default() } else { steam_api::remember(ctx, "app_names", &ids, json!({}), json!(""), |i| i["name"].clone()) };
+    for p in l.iter_mut().filter(|p| open(p)) {
+        let id = p.s("/app");
+        p["playing"] = own(&id).map(Value::from).or_else(|| names.get(&id).cloned()).filter(|n| n != "").unwrap_or_default()
+    }
 }
 fn friend_ids(ctx: &Ctx, tok: &str) -> Result<Vec<String>> {
     let v = json(ctx.http.get(&format!("{API}/IFriendsListService/GetFriendsList/v1/")).query(&[("access_token", tok)]))?;
@@ -250,8 +313,8 @@ pub fn steam_friends(ctx: &Ctx) -> Result<Option<Vec<Friend>>> {
                 name: p.s("/name"),
                 avatar: text(&p["avatar"]),
                 state: Some(match p["state"].as_i64().unwrap_or(0) {
-                    0 | 7 => "offline",
-                    2..=4 => "away",
+                    0 | 7 if text(&p["playing"]).is_none() => "offline",
+                    2..=4 if text(&p["playing"]).is_none() => "away",
                     _ => "online",
                 }),
                 game: text(&p["playing"]),

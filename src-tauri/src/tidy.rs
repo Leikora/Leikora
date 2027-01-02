@@ -28,6 +28,19 @@ const ROOT: [&str; 14] = [
 fn size(p: &Path) -> u64 {
     std::fs::read_dir(p).into_iter().flatten().flatten().map(|e| e.metadata().map_or(0, |m| if m.is_dir() { size(&e.path()) } else { m.len() })).sum()
 }
+pub fn copy(from: &Path, to: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(to)?;
+    for e in std::fs::read_dir(from)?.flatten() {
+        let (n, t) = (e.file_name(), e.file_type()?);
+        let skip = n.to_str().is_some_and(|n| PROFILE.contains(&n) || ROOT.contains(&n) || n == "lockfile");
+        if t.is_dir() && !skip {
+            copy(&e.path(), &to.join(n))?
+        } else if t.is_file() && !skip {
+            std::fs::copy(e.path(), to.join(n))?;
+        }
+    }
+    Ok(())
+}
 fn slim(profile: &Path) {
     let web = profile.join("EBWebView");
     for d in ROOT.iter().map(|n| web.join(n)).chain(PROFILE.iter().map(|n| web.join("Default").join(n))) {

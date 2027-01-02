@@ -31,7 +31,7 @@ async function scene(sc, place, games, inOrder) {
     list = inOrder ? games : mixed_(games).sort((a, b) => (a.title === old) - (b.title === old));
   for (const g of list.slice(0, 15)) {
     const steam = appOf(g);
-    for (const f of [() => g.urls || [], async () => [await api('hero', { title: g.title, steam })]])
+    for (const f of [() => g.urls || [], () => api('heroes', { title: g.title, steam })])
       for (const u of await Promise.resolve(f()).catch(() => [])) {
         if (!sc.isConnected) return;
         if (await show(u, g.title)) return;
@@ -40,11 +40,26 @@ async function scene(sc, place, games, inOrder) {
   if (sc.isConnected) light();
 }
 
+const WIDE = new Map();
 const wideOf = async g => {
-  const u = safeImg(await api('hero', { title: g.title, steam: appOf(g) }).catch(() => null));
-  if (u && (await loadWide(u))) return { u };
-  const b = [g.large, ...imgs(g)].map(safeImg).find(Boolean);
-  return b ? { u: b, low: true } : null;
+  const k = norm(g.title),
+    steam = appOf(g),
+    own = [g.large, ...imgs(g)].map(safeImg).filter(Boolean);
+  if (WIDE.has(k)) return { u: WIDE.get(k) };
+  for (const f of [
+    () => api('heroes', { title: g.title, steam }),
+    () => own,
+    async () => {
+      const d = await api('store_detail', g.entries ? { title: g.title, steam } : pickHit(g));
+      return [d.background, ...(d.shots || []).slice(0, 3).map(s => s.full)];
+    },
+  ])
+    for (const u of await Promise.resolve(f()).catch(() => []))
+      if (safeImg(u) && (await loadWide(u))) {
+        WIDE.set(k, u);
+        return { u };
+      }
+  return own[0] ? { u: own[0], low: true } : null;
 };
 function follow(sc) {
   const known = new Map(),
@@ -65,7 +80,7 @@ function follow(sc) {
       a = await find_(g);
     if (me !== turn || !sc.isConnected) return;
     if (on !== a?.u) {
-      const e = a && h('img', { alt: '', draggable: false, class: a.low ? 'low' : '', src: local(a.u) });
+      const e = a && !a.low && h('img', { alt: '', draggable: false, src: local(a.u) });
       if (e) await e.decode().catch(() => {});
       if (me !== turn || !sc.isConnected) return;
       if (!box.isConnected) {

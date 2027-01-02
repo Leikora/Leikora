@@ -50,6 +50,24 @@ const card = g =>
 const best = g => g.entries.find(e => e.installed) || g.entries.find(e => !e.console);
 const verb = e => (isKey(e) ? T('Key einlösen', 'Redeem key') : e.installed ? T('Spielen', 'Play') : T('Installieren', 'Install'));
 
+const CARDS = new Map();
+const cardOf = g => {
+  const old = CARDS.get(g.key),
+    e = old?.g === g ? old.e : card(g);
+  CARDS.delete(g.key);
+  CARDS.set(g.key, { g, e });
+  for (const [k, c] of CARDS) {
+    if (CARDS.size <= 320) break;
+    if (!c.e.isConnected && c.e !== e) CARDS.delete(k);
+  }
+  return paint(g, e);
+};
+const paint = (g, e) => {
+  e.classList.toggle('picked', !!MARK.on?.has(g.key));
+  MARK.on ? e.setAttribute('aria-pressed', String(MARK.on.has(g.key))) : e.removeAttribute('aria-pressed');
+  return e;
+};
+
 function startBtn(g) {
   const e = best(g);
   if (S.run.has(g.key)) return h('button.btn.play', { disabled: true }, T('Läuft', 'Running'));
@@ -167,20 +185,28 @@ function library(main, key, top) {
       pic(covers(g), () => h('i', { style: { background: P(g.entries[0].platform).color } })),
       h('span', {}, g.title)
     );
-  let shownNow = [],
-    from_ = null;
+  let rolls = [],
+    typed,
+    shownNow = [],
+    from_ = null,
+    first_ = true;
   MARK.on = null;
-  stop.push(() => (MARK.on = null));
+  const unroll = () => {
+    rolls.forEach(r => r.end());
+    rolls = [];
+  };
+  stop.push(() => {
+    MARK.on = null;
+    clearTimeout(typed);
+    unroll();
+  });
   MARK.flip = (g, e) => {
     const l = shownNow.map(g => g.key),
       [a, b] = [l.indexOf(from_), l.indexOf(g.key)],
       add = !MARK.on.has(g.key);
     for (const k of e.shiftKey && a >= 0 ? l.slice(Math.min(a, b), Math.max(a, b) + 1) : [g.key]) MARK.on[add ? 'add' : 'delete'](k);
     from_ = g.key;
-    out.querySelectorAll('.grid .card').forEach((c, i) => {
-      c.classList.toggle('picked', MARK.on.has(l[i]));
-      c.setAttribute('aria-pressed', String(MARK.on.has(l[i])));
-    });
+    for (const c of CARDS.values()) paint(c.g, c.e);
     drawMarks();
   };
   const markMode = on => {
@@ -297,22 +323,36 @@ function library(main, key, top) {
     const l = filtered(),
       fav = l.filter(g => g.favorite),
       rest = l.filter(g => !g.favorite);
-    if (F.list)
+    unroll();
+    if (F.list) {
+      const boxes = [fav, rest].map(() => h('div'));
       list.replaceChildren(
-        ...(fav.length ? [h('h3', {}, `${T('Favoriten', 'Favourites')} (${fav.length})`), ...fav.map(row)] : []),
+        ...(fav.length ? [h('h3', {}, `${T('Favoriten', 'Favourites')} (${fav.length})`), boxes[0]] : []),
         h('h3', {}, `${T('Spiele', 'Games')} (${rest.length})`),
-        ...rest.map(row)
+        boxes[1]
       );
+      for (const [i, x] of [fav, rest].entries()) {
+        const made = new Map(),
+          r = roll(list, boxes[i], x, g => made.get(g) || made.set(g, row(g)).get(g), 500),
+          at = key && first_ ? x.findIndex(g => g.key === key) : -1;
+        rolls.push(r);
+        if (at >= 0) r.show(at);
+      }
+      first_ = false;
+    }
     shownNow = l;
     if (MARK.on) MARK.on = new Set(l.map(g => g.key).filter(k => MARK.on.has(k)));
     drawMarks();
     out.classList.toggle('marking', !!MARK.on);
-    if (!key)
+    if (!key) {
+      const grid = h('div.grid');
       out.replaceChildren(
         F.q || F.plat || F.view || F.only !== 'all' || MARK.on ? '' : seasonRow(),
         h('h2', {}, T('Alle Spiele', 'All games'), h('small', {}, l.length)),
-        l.length ? h('div.grid', {}, l.map(card)) : h('p.muted', {}, T('Kein Spiel passt zu diesem Filter.', 'No game matches this filter.'))
+        l.length ? grid : h('p.muted', {}, T('Kein Spiel passt zu diesem Filter.', 'No game matches this filter.'))
       );
+      if (l.length) rolls.push(roll(body, grid, l, cardOf));
+    }
   };
   const listBtn = () =>
     h(
@@ -407,7 +447,8 @@ function library(main, key, top) {
           value: F.q,
           oninput: e => {
             F.q = e.target.value;
-            changed();
+            clearTimeout(typed);
+            typed = setTimeout(changed, 70);
           },
         })
       ),
@@ -443,8 +484,6 @@ function library(main, key, top) {
   }
   draw();
   body.scrollTop = top || 0;
-  const on = list.querySelector('.on');
-  if (on) on.scrollIntoView({ block: 'nearest' });
 }
 const act = guard(async (g, e, action) => {
   if (action === 'play') {

@@ -76,9 +76,10 @@ async function fineRun() {
   if (fineBusy) return;
   fineBusy = true;
   for (let job; (job = fineQueue.pop());) {
+    await quiet(140);
     if (!inSight.has(job[0])) continue;
     await finish(...job).catch(() => {});
-    await new Promise(r => setTimeout(r));
+    await idle(200);
   }
   fineBusy = false;
 }
@@ -97,7 +98,7 @@ const fineSeen = new IntersectionObserver(
       else if (!on && img && e.isConnected) back(e, img);
     }
   },
-  { rootMargin: '1000px', scrollMargin: '1000px' }
+  { rootMargin: '400px', scrollMargin: '400px' }
 );
 const fineWait = new WeakMap();
 const fineGrown = new ResizeObserver(l => {

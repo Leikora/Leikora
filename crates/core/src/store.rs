@@ -184,14 +184,49 @@ pub fn pool(ctx: &Ctx, shop: &str) -> Result<Value> {
     Ok(json!(items))
 }
 
-pub fn hero(ctx: &Ctx, steam: &str, title: &str) -> Result<Value> {
-    cached(ctx, &format!("hero_{steam}_{}", norm(title)), 14 * 86400, || {
-        let own = steam_api::items(ctx, &[steam], json!({"include_assets": true}))?.first().and_then(|i| steam_api::asset(i, "library_hero"));
-        Ok(match own {
-            Some(u) => u.into(),
-            None => crate::gamesdb::find(ctx, title)?.map(|g| g["background"].clone()).unwrap_or_default(),
-        })
+pub fn picture(ctx: &Ctx, hit: &Value) -> Value {
+    let title = hit.s("/title");
+    cached(ctx, &format!("picture_{}_{}", hit.s("/steam"), norm(&title)), 14 * 86400, || {
+        let id = Some(hit.s("/steam")).filter(|s| !s.is_empty()).or_else(|| steam_id(ctx, &title)).unwrap_or_default();
+        let found = steam_api::items(ctx, &[&id], json!({"include_assets": true})).unwrap_or_default();
+        let mut l: Vec<String> = found.iter().filter_map(|i| steam_api::asset(i, "header").or_else(|| steam_api::asset(i, "main_capsule"))).collect();
+        if l.is_empty() {
+            let mut bare = hit.clone();
+            bare["image"] = Value::Null;
+            let d = detail(ctx, &bare)?;
+            l = [&d["image"], &d["background"], d.at("/shots/0/full")]
+                .into_iter()
+                .filter_map(|u| u.as_str())
+                .filter(|u| u.starts_with("https://"))
+                .map(str::to_string)
+                .collect()
+        }
+        if l.is_empty() {
+            bail!("Kein Bild gefunden")
+        }
+        Ok(json!(l))
     })
+    .unwrap_or(json!([]))
+}
+pub fn heroes(ctx: &Ctx, steam: &str, title: &str) -> Value {
+    cached(ctx, &format!("heroes_{steam}_{}", norm(title)), 14 * 86400, || {
+        let id = if steam.is_empty() { steam_id(ctx, title).unwrap_or_default() } else { steam.to_string() };
+        let mut l: Vec<String> = vec![];
+        if !id.is_empty() {
+            for i in steam_api::items(ctx, &[&id], json!({"include_assets": true, "include_screenshots": true})).unwrap_or_default() {
+                l.extend(steam_api::asset(&i, "library_hero"));
+                l.extend(i.arr("/screenshots/all_ages_screenshots").iter().take(3).map(|s| steam_api::file(&s.s("/filename"))))
+            }
+        }
+        if let Some(g) = crate::gamesdb::find(ctx, title).ok().flatten() {
+            l.extend(std::iter::once(&g["background"]).chain(g.arr("/shots").iter().take(3).map(|s| &s["full"])).filter_map(|u| u.as_str().map(str::to_string)))
+        }
+        if l.is_empty() {
+            bail!("Kein breites Bild gefunden")
+        }
+        Ok(json!(l))
+    })
+    .unwrap_or(json!([]))
 }
 pub fn tags_of(ctx: &Ctx, ids: &[String]) -> Value {
     Value::Object(steam_api::remember(ctx, "shop_tags", ids, json!({"include_tag_count": 12}), json!([]), |i| {

@@ -70,11 +70,23 @@ function foot() {
 }
 
 async function loadLib() {
-  const [l, o] = await Promise.all([api('library'), api('orders')]);
+  const [l, o] = await Promise.all([api('library', { have: S.rev ?? -1 }), api('orders')]);
   S.orders = o;
-  S.lib = l.sort((a, b) => a.title.localeCompare(b.title, loc(), { sensitivity: 'base' }));
-  jumpList();
-  artAhead();
+  if (l.rev === S.rev) return false;
+  S.rev = l.rev;
+  const by = new Intl.Collator(loc(), { sensitivity: 'base' });
+  S.lib = l.list.sort((a, b) => by.compare(a.title, b.title));
+  clearTimeout(S.ahead);
+  S.ahead = setTimeout(
+    async () => {
+      await quiet(600);
+      await idle();
+      jumpList();
+      artAhead();
+    },
+    S.speed ? 800 : 3500
+  );
+  return true;
 }
 
 async function loadState() {
@@ -110,18 +122,23 @@ const VIEWS = {
 let later;
 const refresh = () => {
   clearTimeout(later);
-  later = setTimeout(async () => {
-    await loadState();
-    await loadLib();
-    await loadMine().catch(() => {});
-    checkBadges()
-      .then(checkMiles)
-      .catch(() => {});
-    if (matesOn().some(p => !MT.from[p.id] || MT.from[p.id].error) || Object.keys(MT.from).some(id => !P(id).connected)) loadMates();
-    const v = hist[pos];
-    if (v.view === 'library' || (v.view === 'settings' && v.arg === 'platforms') || (v.view === 'setup' && [1, 5].includes(WZ.n))) redo();
-    foot();
-  }, 250);
+  later = setTimeout(
+    async () => {
+      await loadState();
+      const moved = await loadLib();
+      await loadMine().catch(() => {});
+      await quiet(400);
+      await idle();
+      checkBadges()
+        .then(checkMiles)
+        .catch(() => {});
+      if (matesOn().some(p => !MT.from[p.id] || MT.from[p.id].error) || Object.keys(MT.from).some(id => !P(id).connected)) loadMates();
+      const v = hist[pos];
+      if ((v.view === 'library' && moved) || (v.view === 'settings' && v.arg === 'platforms') || (v.view === 'setup' && [1, 5].includes(WZ.n))) redo();
+      foot();
+    },
+    S.busy.size ? 1500 : 300
+  );
 };
 const ON = {
   pad: p => (RAW[p.i] = p.s),
@@ -160,7 +177,10 @@ const ON = {
   gifts: () => S.gift?.(),
   closing: () => askClose(),
   order: o => runOrder(o),
-  series: () => loadSeries().then(() => ['library', 'series'].includes(hist[pos].view) && redo()),
+  series: () => {
+    const old = JSON.stringify(S.series);
+    return loadSeries().then(() => JSON.stringify(S.series) !== old && ['library', 'series'].includes(hist[pos].view) && redo());
+  },
   shows: () => loadShows(),
   app_update: u => {
     S.app = u;
@@ -256,11 +276,12 @@ addEventListener('DOMContentLoaded', async () => {
         .invoke('first_order')
         .then(runOrder)
         .catch(() => {});
-    checkBadges()
+    idle(4000)
+      .then(checkBadges)
       .then(checkMiles)
       .catch(() => {});
     loadAlarm();
-    loadMates();
+    setTimeout(loadMates, 400);
     loadPads();
     setInterval(loadPads, 60000);
     addEventListener('gamepadconnected', () => setTimeout(loadPads, 1500));

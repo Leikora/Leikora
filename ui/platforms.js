@@ -330,6 +330,21 @@ const mine = i =>
 const onPlatforms = () =>
   ((hist[pos].view === 'settings' && hist[pos].arg === 'platforms') || hist[pos].view === 'setup') && !document.querySelector('dialog[open]');
 
+const signedOut = p =>
+  h(
+    'div.muted',
+    {},
+    p.status.out
+      ? T(
+          `Spieleliste vom ${day(p.status.out)}. Zum Aktualisieren verlangt ${p.name} eine neue Anmeldung. `,
+          X`Game list from ${day(p.status.out)}. ${p.name} asks you to sign in again to update it. `
+        )
+      : T(
+          `Deine Spieleliste bleibt erhalten. Zum Aktualisieren verlangt ${p.name} eine neue Anmeldung. `,
+          X`Your game list is kept. ${p.name} asks you to sign in again to update it. `
+        ),
+    h('button.link', { onclick: () => connect(p) }, T('Liste aktualisieren', 'Update the list'))
+  );
 function wishTrouble(p) {
   if (!p.status.wish_login)
     return h(

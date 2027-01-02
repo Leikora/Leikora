@@ -43,8 +43,20 @@ const mini = (g, sub, click) =>
     h('div', {}, h('b', {}, g.title), h('span.muted', {}, sub))
   );
 
-function heat(days, year) {
-  const first = new Date(year, 0, 1),
+function dayTip(d, date, o) {
+  const k = dkey(date / 1000),
+    l = [...(d.daily.get(k) || [])].sort((a, b) => b[1] - a[1]),
+    m = d.days.get(k);
+  return [
+    date.toLocaleDateString(loc(), { weekday: 'short', day: 'numeric', ...o }) + ': ' + (m ? hours(m) : T('nicht gespielt', 'not played')),
+    ...l.slice(0, 8).map(([g, n]) => `${byKey(g)?.title || T('Nicht mehr in der Bibliothek', 'No longer in your library')}: ${hours(n)}`),
+    ...(l.length > 8 ? [T(`und ${l.length - 8} weitere`, X`and ${l.length - 8} more`)] : []),
+  ].join('\n');
+}
+
+function heat(data, year) {
+  const { days } = data,
+    first = new Date(year, 0, 1),
     lead = (first.getDay() + 6) % 7,
     n = Math.round((new Date(year + 1, 0, 1) - first) / 864e5),
     max = Math.max(60, ...[...days].filter(([k]) => k.startsWith(year)).map(x => x[1])),
@@ -61,8 +73,7 @@ function heat(days, year) {
           'grid-column': Math.floor((lead + i) / 7) + 2,
           ...(m && { '--l': Math.round(24 + 76 * Math.min(1, m / max)) + '%' }),
         },
-        'data-tip':
-          d.toLocaleDateString(loc(), { weekday: 'short', day: 'numeric', month: 'long' }) + ': ' + (m ? hours(m) : T('nicht gespielt', 'not played')),
+        'data-tip': dayTip(data, d, { month: 'long' }),
       })
     );
   }

@@ -162,7 +162,7 @@ function pickFolder(keys, done, added) {
         h(
           'div.mini',
           {},
-          pic(imgs(added), ph),
+          shot(added),
           h('div', {}, h('b', {}, added.title), h('span.muted', {}, T('Steht jetzt auf deiner Wunschliste', 'Now on your wishlist')))
         ),
       h('h3', {}, T('Ordner in Leikora', 'Folders in Leikora')),
@@ -209,7 +209,7 @@ function folderBar(at, open, enter, changed) {
     const e = h(
       'button.fcard',
       { class: id === at ? 'on' : '', 'data-id': String(id), 'aria-pressed': String(id === at), onclick: () => open(id) },
-      h('span.stack', {}, art.length ? art.map(w => pic(imgs(w), ph)) : ico('folder')),
+      h('span.stack', {}, art.length ? art.map(w => shot(w)) : ico('folder')),
       h('b', {}, name),
       h('small', {}, games_(l.length), sale ? h('em', {}, T(`${sale} im Angebot`, X`${sale} on sale`)) : '')
     );

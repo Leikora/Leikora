@@ -404,7 +404,58 @@ mod imp {
         .map_err(|e| anyhow!("Lautstärke nicht erreichbar: {}", e.message()))
     }
     const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
+
+    pub fn packaged() -> Option<String> {
+        use windows_sys::Win32::Storage::Packaging::Appx::GetCurrentPackageFamilyName;
+        static NAME: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+        NAME.get_or_init(|| {
+            let (mut b, mut n) = ([0u16; 128], 128u32);
+            let ok = unsafe { GetCurrentPackageFamilyName(&mut n, b.as_mut_ptr()) } == 0;
+            ok.then(|| String::from_utf16_lossy(&b[..(n as usize).saturating_sub(1).min(128)])).filter(|s| !s.is_empty())
+        })
+        .clone()
+    }
+
+    fn apart<T: Send + 'static>(f: impl FnOnce() -> windows::core::Result<T> + Send + 'static) -> Result<T> {
+        let r = std::thread::spawn(f).join().map_err(|_| anyhow!("Windows antwortet nicht"))?;
+        r.map_err(|e| anyhow!("Windows antwortet nicht: {}", e.message()))
+    }
+
+    fn task(to: Option<bool>) -> Result<bool> {
+        use windows::ApplicationModel::{StartupTask, StartupTaskState as S};
+        apart(move || {
+            let t = StartupTask::GetAsync(&"Leikora".into())?.join()?;
+            let s = match to {
+                Some(true) => t.RequestEnableAsync()?.join()?,
+                Some(false) => t.Disable().and_then(|_| t.State())?,
+                None => t.State()?,
+            };
+            Ok(s == S::Enabled || s == S::EnabledByPolicy)
+        })
+    }
+
+    pub fn from_task() -> bool {
+        use windows::ApplicationModel::{Activation::ActivationKind, AppInstance};
+        packaged().is_some() && apart(|| AppInstance::GetActivatedEventArgs()?.Kind()).is_ok_and(|k| k == ActivationKind::StartupTask)
+    }
+
+    pub fn toast(title: &str, text: &str) -> Result<()> {
+        use windows::UI::Notifications::{ToastNotification, ToastNotificationManager, ToastTemplateType};
+        let l = [title.to_string(), text.to_string()];
+        apart(move || {
+            let x = ToastNotificationManager::GetTemplateContent(ToastTemplateType::ToastText02)?;
+            let rows = x.GetElementsByTagName(&"text".into())?;
+            for (i, s) in l.iter().enumerate() {
+                rows.Item(i as u32)?.AppendChild(&x.CreateTextNode(&s.as_str().into())?)?;
+            }
+            ToastNotificationManager::CreateToastNotifier()?.Show(&ToastNotification::CreateToastNotification(&x)?)
+        })
+    }
+
     pub fn autostart() -> bool {
+        if packaged().is_some() {
+            return task(None).unwrap_or(false);
+        }
         reg_str(Hive::Hkcu, RUN, "Leikora").is_some()
     }
 
@@ -418,6 +469,9 @@ mod imp {
     }
 
     pub fn adopt_autostart() {
+        if packaged().is_some() {
+            return;
+        }
         let gone = |v: String| super::exe_of_command(&v).is_some_and(|p| !std::path::Path::new(&p).exists() || in_temp(p.as_ref()));
         if reg_str(Hive::Hkcu, RUN, "Leikora").is_some_and(gone) {
             let _ = set_autostart(true);
@@ -430,6 +484,9 @@ mod imp {
     }
 
     pub fn own_scheme(on: bool) -> Result<bool> {
+        if packaged().is_some() {
+            return Ok(true);
+        }
         const KEY: &str = r"Software\Classes\leikora";
         let have = reg_str(Hive::Hkcu, &format!(r"{KEY}\shell\open\command"), "");
         if have.is_none() && !on || loose() {
@@ -533,6 +590,12 @@ mod imp {
     }
 
     pub fn set_autostart(on: bool) -> Result<()> {
+        if packaged().is_some() {
+            if task(Some(on))? != on {
+                bail!("Windows hat den Autostart gesperrt. Schalte Leikora in den Windows-Einstellungen unter Apps, Autostart ein.")
+            }
+            return Ok(());
+        }
         if on && loose() {
             bail!("Leikora läuft aus einem temporären Ordner. Installiere es zuerst oder verschiebe die Datei an einen festen Ort.")
         }
@@ -653,6 +716,15 @@ mod imp {
         Ok(0.8)
     }
     pub fn adopt_autostart() {}
+    pub fn packaged() -> Option<String> {
+        std::env::var("TEST_STORE").ok()
+    }
+    pub fn from_task() -> bool {
+        false
+    }
+    pub fn toast(_: &str, _: &str) -> Result<()> {
+        Ok(())
+    }
     pub fn loose() -> bool {
         false
     }
@@ -692,6 +764,12 @@ mod imp {
 }
 pub use imp::*;
 
+pub fn me() -> PathBuf {
+    match packaged().and(env_dir("LOCALAPPDATA")) {
+        Some(d) => d.join(r"Microsoft\WindowsApps\Leikora.exe"),
+        None => std::env::current_exe().unwrap_or_default(),
+    }
+}
 pub fn installed() -> bool {
     std::env::current_exe().is_ok_and(|e| e.with_file_name("uninstall.exe").is_file())
 }

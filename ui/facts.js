@@ -43,6 +43,7 @@ function facts() {
     log = S.act.log.filter(x => !veiled.has(x[0])),
     by = new Map(l.map(g => [g.key, g]));
   const days = new Map(),
+    daily = new Map(),
     hour = Array(24).fill(0),
     week = Array(7).fill(0),
     months = new Map();
@@ -52,6 +53,8 @@ function facts() {
     const d = dkey(at),
       dt = new Date(at * 1000);
     days.set(d, (days.get(d) || 0) + m);
+    if (!daily.has(d)) daily.set(d, new Map());
+    daily.get(d).set(k, (daily.get(d).get(k) || 0) + m);
     months.set(d.slice(0, 7), (months.get(d.slice(0, 7)) || 0) + m);
     week[(dt.getDay() + 6) % 7] += m;
     if (own && own !== 3) {
@@ -82,6 +85,7 @@ function facts() {
     by,
     log,
     days,
+    daily,
     hour,
     week,
     months,

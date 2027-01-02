@@ -35,6 +35,10 @@ impl Engine {
         let ask = || c.friends(&self.ctx)?.ok_or_else(|| AuthExpired.into());
         let new = match self.signed(id, ask) {
             Ok(l) => {
+                if let Some(h) = self.ctx.db.cached(&format!("mates_{id}_how"), 600).filter(|_| self.ctx.db.cached("mates_told", 3600).is_none()) {
+                    self.ctx.db.cache("mates_told", &json!(1));
+                    report::note(&self.dir, &format!("mates {id}: Spiele {}", h.as_str().unwrap_or("")))
+                }
                 let why = self.ctx.db.cached(&format!("mates_{id}_why"), 86400).filter(|_| l.iter().all(|f| f.state.is_none()));
                 if let Some(w) = &why {
                     report::note(&self.dir, &format!("mates {id}: Status {}", w.as_str().unwrap_or("")))

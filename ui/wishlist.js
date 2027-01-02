@@ -141,7 +141,7 @@ function wishlist(main, arg, top) {
         ondragend: dragEnd,
       },
       W.marked && h('input', { type: 'checkbox', checked: on, 'aria-label': w.title, onchange: flip }),
-      h('div.shot', { onclick: W.marked ? flip : () => go('detail', pickHit(w)) }, pic(imgs(w), ph)),
+      h('div.shot', { onclick: W.marked ? flip : () => go('detail', pickHit(w)) }, shot(w)),
       h(
         'div',
         {},

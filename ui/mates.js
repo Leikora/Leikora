@@ -201,6 +201,13 @@ function mateMore(p) {
   );
 }
 
+function mateDots(p) {
+  const l = p.accounts;
+  if (l.length < 4) return l.map(f => dot(f.platform));
+  const top = l.reduce((a, b) => (RANK[b.now] < RANK[a.now] ? b : a));
+  return [dot(top.platform), h('small', { 'data-tip': [p.name, ...l.map(f => `${P(f.platform).name}: ${f.name}`)].join('\n') }, `+${l.length - 1}`)];
+}
+
 function mateRow(p) {
   const open = MT.open === p.key,
     sig = JSON.stringify([p, open, open && p.game && !!titleIn(p.game), stateText(p), LANG()]),
@@ -223,12 +230,7 @@ function mateRow(p) {
         },
         h('span.mface', {}, had || pic(p.avatar, () => h('span.av', {}, ([...p.name][0] || '?').toUpperCase())), h('i')),
         h('span.mname', {}, h('b', {}, p.name), h('small', {}, stateText(p))),
-        h(
-          'span.mdots',
-          {},
-          p.watch ? ico('bell') : '',
-          p.accounts.map(f => dot(f.platform))
-        )
+        h('span.mdots', {}, p.watch ? ico('bell') : '', ...mateDots(p))
       ),
       open ? mateMore(p) : ''
     );

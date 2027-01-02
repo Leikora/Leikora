@@ -47,7 +47,7 @@ pub struct Engine {
     shots: Mutex<(i64, HashMap<String, PathBuf>, Value)>,
     art: art::Art,
     discord: Mutex<Option<crate::discord::Pipe>>,
-    shelf: Mutex<Option<(u64, Arc<Value>)>>,
+    shelf: Mutex<Option<(u64, i64, Arc<Value>)>>,
 }
 
 struct Busy<'a>(&'a Mutex<HashSet<String>>, String);
@@ -164,7 +164,13 @@ impl Engine {
             return Err(AuthExpired.into());
         }
         let c = self.conn(id)?;
-        let r = self.host.web_login(&c.login(&self.ctx).context("Keine Anmeldung")?, true).and_then(|p| c.finish_login(&self.ctx, &p));
+        let r = self.host.web_login(&c.login(&self.ctx).context("Keine Anmeldung")?, true).and_then(|p| {
+            if p["out"] == true {
+                Err(AuthExpired.into())
+            } else {
+                c.finish_login(&self.ctx, &p)
+            }
+        });
         last.insert(id.into(), (sys::now(), r.is_ok()));
         r
     }
@@ -188,12 +194,19 @@ impl Engine {
         Ok(match m {
             "state" => {
                 json!({"app": crate::APP_NAME, "version": env!("CARGO_PKG_VERSION"), "settings": self.settings(), "platforms": self.platforms(),
-                "running": self.running.lock().unwrap().keys().collect::<Vec<_>>(), "dir": self.dir.display().to_string(), "loose": sys::loose(), "family": {"error": db.kv::<Value>("family_error"), "people": db.kv::<Vec<String>>("steam_family").map(|l| l.len())}, "discord": crate::discord::ready()})
+                "running": self.running.lock().unwrap().keys().collect::<Vec<_>>(), "dir": self.dir.display().to_string(), "loose": sys::loose(), "store": sys::packaged().is_some(), "family": {"error": db.kv::<Value>("family_error"), "people": db.kv::<Vec<String>>("steam_family").map(|l| l.len())}, "discord": crate::discord::ready()})
             }
             "words" => json!(crate::lang::table(&self.ctx.region().2)),
             "lands" => crate::world::lands(),
             "rates" => crate::world::rates(&self.ctx)?,
-            "library" => (*self.library()?).clone(),
+            "library" => {
+                let (rev, l) = self.library()?;
+                match a["have"].as_i64() {
+                    Some(h) if h == rev => json!({"rev": rev}),
+                    Some(_) => json!({"rev": rev, "list": *l}),
+                    None => (*l).clone(),
+                }
+            }
             "series" => self.series(&a)?,
             "app_update" => updates::latest(&self.ctx, a["fresh"] == true)?,
             "note_error" => {
@@ -210,6 +223,7 @@ impl Engine {
                         l.insert(format!("{id}+"));
                     }
                 }
+                self.ctx.db.del("kv", &format!("out_{id}"))?;
                 self.sync(&id)?;
                 let me = self.clone();
                 std::thread::spawn(move || {
@@ -351,7 +365,8 @@ impl Engine {
             "browse" => browse::page(&self.ctx, &arg(&a, "shop")?, &a["filter"], a["from"].as_u64().unwrap_or(0).min(200_000), a["aged"] == true)?,
             "pause" => json!(self.ctx.http.pause()),
             "logo" => gamesdb::find(&self.ctx, &arg(&a, "title")?)?.map(|g| g["logo"].clone()).unwrap_or_default(),
-            "hero" => store::hero(&self.ctx, &a.s("/steam"), &a.s("/title"))?,
+            "picture" => store::picture(&self.ctx, &a),
+            "heroes" => store::heroes(&self.ctx, &a.s("/steam"), &a.s("/title")),
             "store_detail" => store::detail(&self.ctx, &a)?,
             "prices" => self.tag_offers(store::prices(&self.ctx, &a)?),
             "subscriptions" => {
@@ -503,11 +518,13 @@ impl Engine {
             None => self.host.web_login(&c.login(&self.ctx).context("Diese Plattform braucht keine Anmeldung")?, false)?,
         };
         c.finish_login(&self.ctx, &p)?;
+        self.renewed.lock().unwrap_or_else(|e| e.into_inner()).remove(&id);
         self.linked(&id)?;
         Ok(self.platforms())
     }
     fn linked(&self, id: &str) -> Result<()> {
         self.ctx.db.set_kv(&format!("connected_{id}"), &true)?;
+        self.ctx.db.del("kv", &format!("out_{id}"))?;
         self.ctx.db.forget(&format!("mates_{id}"))?;
         let mut l = self.syncing.lock().unwrap();
         if l.contains(id) {
@@ -525,7 +542,7 @@ impl Engine {
         }
         db.del("kv", &format!("connected_{id}"))?;
         self.host.forget_login(&id);
-        for k in ["warn", "ach", "sync", "told_sync"] {
+        for k in ["warn", "ach", "sync", "told_sync", "out", "read", "docs"] {
             db.del("kv", &format!("{k}_{id}"))?
         }
         db.forget(&format!("who_{id}"))?;
@@ -853,8 +870,12 @@ impl Engine {
     }
 
     fn platforms(&self) -> Value {
-        let mut n: HashMap<String, (usize, usize)> = HashMap::new();
+        let (mut n, mut keys): (HashMap<String, (usize, usize)>, _) = (HashMap::new(), 0);
         for e in platforms::library(&self.ctx).unwrap_or_default() {
+            if e.platform == "humble" && e.extra["key"].is_string() {
+                keys += 1;
+                continue;
+            }
             let c = n.entry(e.platform).or_default();
             c.0 += 1;
             c.1 += e.installed as usize;
@@ -874,6 +895,9 @@ impl Engine {
                 }
                 let c2 = n.get(&i.id).copied().unwrap_or_default();
                 v["connected"] = json!(on);
+                if i.id == "humble" && on {
+                    (v["keys"], v["docs"]) = (json!(keys), json!(self.ctx.db.kv::<u64>("docs_humble")))
+                }
                 v["friends"] = json!(platforms::HAS_FRIENDS.contains(&i.id.as_str()));
                 v["shown"] = json!(shown.contains(&i.id));
                 v["was"] = json!(on || !i.login || self.ctx.db.kv::<bool>(&format!("was_{}", i.id)).unwrap_or(false));
@@ -900,7 +924,7 @@ impl Engine {
         let st = match &r {
             Ok(w) => {
                 json!({"at": sys::now(), "error": w.as_deref().map(say), "wishes": wishes.as_ref().ok(), "wish_error": wishes.as_ref().err().map(|e| say(&format!("{e:#}"))),
-                    "wish_login": matches!(&wishes, Err(e) if e.is::<AuthExpired>())})
+                    "wish_login": matches!(&wishes, Err(e) if e.is::<AuthExpired>()), "out": self.ctx.db.kv::<i64>(&format!("out_{id}")).map(|_| self.ctx.db.kv::<i64>(&format!("read_{id}")).unwrap_or(0))})
             }
             Err(e) => json!({"at": sys::now(), "error": say(&format!("{e:#}"))}),
         };
@@ -930,7 +954,16 @@ impl Engine {
         let ctx = &self.ctx;
         let connected = self.connected(id);
         let inst = c.installed(ctx)?;
-        let stale = (connected && c.refresh_by_window()).then(|| self.renew(id)).and_then(Result::err);
+        let (out, read) = (format!("out_{id}"), format!("read_{id}"));
+        let tired = ctx.db.kv::<i64>(&out).is_some_and(|t| t > sys::now() - 12 * 3600);
+        let mut stale = (connected && !tired && c.refresh_by_window()).then(|| self.renew(id)).and_then(Result::err);
+        if stale.as_ref().is_some_and(|e| e.is::<AuthExpired>()) && ctx.db.secret(id).is_some() {
+            stale = None;
+            ctx.db.set_kv(&out, &sys::now())?
+        } else if !tired && stale.is_none() && connected && c.refresh_by_window() {
+            ctx.db.del("kv", &out)?;
+            ctx.db.set_kv(&read, &sys::now())?
+        }
         let own = self.signed(id, || if connected && ctx.db.secret(id).is_none() { Err(AuthExpired.into()) } else { c.owned(ctx) });
         let (own, warn) = match own {
             Ok(o) => {
@@ -1107,18 +1140,20 @@ impl Engine {
         Ok(())
     }
 
-    fn library(&self) -> Result<Arc<Value>> {
+    fn library(&self) -> Result<(i64, Arc<Value>)> {
         let state = |s: &Self| s.ctx.db.c().total_changes();
         let mut known = self.shelf.lock().unwrap_or_else(|e| e.into_inner());
         let now = state(self);
         if let Some(l) = known.as_ref().filter(|k| k.0 == now) {
-            return Ok(l.1.clone());
+            return Ok((l.1, l.2.clone()));
         }
-        let l = Arc::new(self.build_library()?);
-        if state(self) == now {
-            *known = Some((now, l.clone()))
-        }
-        Ok(l)
+        let l = self.build_library()?;
+        let (rev, l) = match known.take() {
+            Some((_, rev, old)) if *old == l => (rev, old),
+            old => (old.map_or(1, |o| o.1 + 1), Arc::new(l)),
+        };
+        *known = Some((if state(self) == now { now } else { u64::MAX }, rev, l.clone()));
+        Ok((rev, l))
     }
     fn build_library(&self) -> Result<Value> {
         let db = &self.ctx.db;

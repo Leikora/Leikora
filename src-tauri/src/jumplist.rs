@@ -31,7 +31,7 @@ fn link(i: &Item) -> windows::core::Result<windows::Win32::UI::Shell::IShellLink
             UI::Shell::{IShellLinkW, PropertiesSystem::IPropertyStore, ShellLink},
         },
     };
-    let me = std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_default();
+    let me = leikora_core::sys::me().display().to_string();
     unsafe {
         let l: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)?;
         l.SetPath(&HSTRING::from(&me))?;

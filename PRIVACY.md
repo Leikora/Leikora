@@ -6,6 +6,8 @@ Leikora has no user account, no telemetry and no advertising. Nobody receives da
 
 Your library, playtimes, purchases, diary, notes, wishlist and settings are stored in `%LOCALAPPDATA%\Leikora\data`. Sign-in tokens are encrypted with Windows (DPAPI) and tied to your Windows account. The sign-in windows keep their cookies in the same folder. Artwork is stored there too, so it loads quickly and works offline; you can delete it under Settings, Appearance. To remove everything, tick “Delete the application data” when you uninstall Leikora, or delete that folder.
 
+The version from the Microsoft Store keeps its data in `%LOCALAPPDATA%\Packages`, in the folder of the app. Windows deletes it when you uninstall Leikora. If the other version is installed on the same PC, the Store version copies its library once at the first start and leaves the original as it is.
+
 To measure playtime, Leikora checks every few seconds which program is in front and whether there was any input from mouse, keyboard or controller. It does not record what you type or which other programs you use. Only the start and length of game sessions are saved. You can turn this off under Settings, Playing and library.
 
 Leikora also reads the log files of Steam on your PC to find play sessions it did not measure itself. If several Steam accounts use the PC, it checks there which one was signed in and leaves out the others. It saves only the game, the start and the length of a session, and sends nothing. You can turn this off in the same place.
@@ -23,7 +25,7 @@ Leikora only connects to other services to do what you use it for. Each service 
 - **leikora.scarala.de** and **Nintendo**: dates of game showcases and the games shown there. Leikora only downloads public files and sends nothing about you or your library. The list on leikora.scarala.de comes from IGDB.com.
 - **GamerPower**: list of free games. **GOG GamesDB** and **libretro-thumbnails**: artwork and descriptions. **Nexus Mods**: mods for a game. **YouTube**: preview images of some trailers. The trailer itself opens in your browser when you click it.
 - **Discord**: only if you turn on the Discord status. Title, platform, cover address and start time of the running game go to the Discord app on your PC, which shows them on your profile. Hidden games are left out.
-- **GitHub**: once a day, whether there is a new version. You can turn this off under Settings, About and help.
+- **GitHub**: once a day, whether there is a new version. You can turn this off under Settings, About and help. The version from the Microsoft Store does not ask GitHub, it is updated by the Store.
 
 Translation suggestions open as a prepared page on GitHub in your browser. You decide there whether to send them.
 

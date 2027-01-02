@@ -99,7 +99,7 @@ impl Engine {
     }
     pub(super) fn steam_ids(&self) -> Result<Vec<(String, Option<String>)>> {
         let meta: HashMap<String, Value> = self.ctx.db.table("meta")?.into_iter().collect();
-        let l = self.library()?;
+        let (_, l) = self.library()?;
         Ok(l.as_array()
             .into_iter()
             .flatten()
@@ -133,7 +133,7 @@ impl Engine {
         }
     }
     pub(super) fn fill_facts_inner(&self) -> Result<()> {
-        let shelf = self.library()?;
+        let (_, shelf) = self.library()?;
         let l = shelf.arr("");
         let ids = |s: &Self| -> Result<Vec<String>> { Ok(s.steam_ids()?.into_iter().filter_map(|g| g.1).collect()) };
         if profile::fill_facts(&self.ctx, &ids(self)?)? {
@@ -163,7 +163,7 @@ impl Engine {
     }
 
     pub(super) fn fill_times(&self) {
-        let Ok(shelf) = self.library() else { return };
+        let Ok((_, shelf)) = self.library() else { return };
         let l = shelf.arr("");
         for g in l.iter().filter(|g| self.ctx.db.cached(&format!("len_{}", g.s("/key")), 60 * 86400).is_none()).take(300) {
             let steam = g.arr("/entries").iter().find(|e| e.s("/platform") == "steam").map(|e| e.s("/id")).unwrap_or_default();
@@ -180,7 +180,7 @@ impl Engine {
         self.fill_covers_inner();
     }
     pub(super) fn fill_covers_inner(&self) {
-        let Ok(shelf) = self.library() else { return };
+        let Ok((_, shelf)) = self.library() else { return };
         let l = shelf.arr("");
         let mut found = 0;
         let meta: HashMap<String, Value> = self.ctx.db.table("meta").unwrap_or_default().into_iter().collect();
@@ -354,7 +354,7 @@ impl Engine {
             .collect())
     }
     pub(super) fn hunt(&self, set: &Value) -> Result<Value> {
-        let v = personal::hunt(&self.ctx, &*self.library()?, set)?;
+        let v = personal::hunt(&self.ctx, &*self.library()?.1, set)?;
         if v["reached"] == true {
             self.tell(
                 "goal",
@@ -399,7 +399,9 @@ impl Engine {
     }
 
     pub fn sync_due(&self, start: bool) {
-        for c in &self.conns {
+        let mut order: Vec<_> = self.conns.iter().collect();
+        order.sort_by_key(|c| c.refresh_by_window());
+        for c in order {
             let id = c.info().id;
             let hours = self.settings()["sync_hours"].as_i64().unwrap_or(24);
             let last: Value = self.ctx.db.kv(&format!("sync_{id}")).unwrap_or_default();
@@ -433,6 +435,7 @@ impl Engine {
             std::thread::sleep(Duration::from_secs(wait.max(60) as u64));
         });
         std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_secs(4));
             for hour in 0u64.. {
                 let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.round(hour)));
                 std::thread::sleep(Duration::from_secs(3600));

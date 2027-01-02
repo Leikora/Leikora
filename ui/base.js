@@ -160,16 +160,30 @@ function light(urls) {
       x = c.getContext('2d');
     x.filter = 'blur(18px) saturate(1.5)';
     x.drawImage(img, -30, -30, 220, 160);
+    x.filter = 'none';
+    x.globalAlpha = 0.8;
+    x.globalCompositeOperation = 'luminosity';
+    x.fillStyle = document.documentElement.style.colorScheme === 'light' ? '#d4d4d4' : '#424242';
+    x.fillRect(0, 0, 160, 100);
     swap(c);
   };
   img.src = l[0];
 }
 const sized = t => ({ '--fit': t.length < 24 ? 1 : t.length < 40 ? 0.84 : 0.7 });
 const artwork = g => {
-  const e = pic([...heroes(g), ...covers(g)], () => h('div.plain', { style: colorOf(g) }));
+  const better = async x => {
+    const a = !g.own?.hero && (await wideOf(g));
+    if (a && !a.low && x.isConnected) x.replaceWith(h('img', { src: local(a.u), alt: '', draggable: false }));
+    return x;
+  };
+  const e = pic([...heroes(g), ...covers(g)], () => {
+    const d = h('div.plain', { style: colorOf(g) });
+    setTimeout(better, 0, d);
+    return d;
+  });
   if (e.tagName === 'IMG') {
     e.loading = 'eager';
-    e.addEventListener('load', () => e.classList.toggle('low', e.naturalWidth < 800));
+    e.addEventListener('load', () => e.classList.toggle('low', e.naturalWidth < 800) && better(e));
   }
   return e;
 };

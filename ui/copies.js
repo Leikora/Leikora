@@ -63,7 +63,7 @@ const twiceNote = g => {
         `Doppelt installiert: über ${l.map(e => P(e.platform).name).join(T(' und ', ' and '))}. `,
         X`Installed twice: through ${l.map(e => P(e.platform).name).join(T(' und ', ' and '))}. `
       ),
-      h('button.link', { onclick: () => go('profile', 'disk') }, T('Platz schaffen', 'Free up space'))
+      h('button.link', { onclick: () => go('settings', 'disk') }, T('Platz schaffen', 'Free up space'))
     )
   );
 };

@@ -308,6 +308,7 @@ pub(crate) fn login(platform: &str, start: &str, hosts: &[&str], driver: &str) -
         cookie: None,
         catch: None,
         wait: None,
+        form: None,
     })
 }
 

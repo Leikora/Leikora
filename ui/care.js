@@ -5,6 +5,10 @@ function appRow() {
   const row = h('div');
   const draw = () => {
     const u = S.app;
+    if (S.st.store)
+      return row.replaceChildren(
+        opt(T('Updates', 'Updates'), T('Updates kommen automatisch über den Microsoft Store.', 'Updates arrive automatically through the Microsoft Store.'), '')
+      );
     row.replaceChildren(
       opt(
         u?.newer ? T(`Version ${u.version} ist da`, X`Version ${u.version} is available`) : T('Updates', 'Updates'),
@@ -46,7 +50,7 @@ function appRow() {
     S.canUpdate = v;
     draw();
   });
-  if (S.set.app_updates !== false)
+  if (!S.st.store && S.set.app_updates !== false)
     checkApp()
       .then(draw)
       .catch(() => {});
@@ -164,7 +168,7 @@ const loaded = u =>
   });
 async function warm() {
   const me = ++WARM.turn,
-    pause = () => new Promise(f => (window.requestIdleCallback || setTimeout)(f, { timeout: 2000 })),
+    pause = () => quiet(500).then(() => idle()),
     l = [...S.lib.filter(g => !g.hidden)].sort((a, b) => b.favorite - a.favorite || b.installed - a.installed || b.last - a.last),
     list = l.map(g => secure(covers(g))).filter(x => x.length),
     wanted = new Set(list.flat());
